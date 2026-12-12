@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'api_client.dart';
 import 'theme.dart';
 
@@ -25,6 +26,12 @@ class _PreviewTabState extends State<PreviewTab> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.white)
       ..loadRequest(Uri.parse(startUrl));
+    if (_web.platform is AndroidWebViewController) {
+      final androidCtrl = _web.platform as AndroidWebViewController;
+      AndroidWebViewCookieManager(
+        const PlatformWebViewCookieManagerCreationParams(),
+      ).setAcceptThirdPartyCookies(androidCtrl, true);
+    }
   }
 
   @override
