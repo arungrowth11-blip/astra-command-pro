@@ -23,7 +23,7 @@ class _PreviewTabState extends State<PreviewTab> {
     _urlCtrl = TextEditingController(text: startUrl);
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(kOledBg)
+      ..setBackgroundColor(Colors.white)
       ..loadRequest(Uri.parse(startUrl));
   }
 
