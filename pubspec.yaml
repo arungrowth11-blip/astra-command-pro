@@ -1,0 +1,20 @@
+name: astra_command_pro
+description: Astra Command Pro - Flagship AI Engineering & Trading Cockpit
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  web_socket_channel: ^3.0.1
+  shared_preferences: ^2.3.3
+  speech_to_text: ^7.0.0
+  share_plus: ^10.1.2
+  webview_flutter: ^4.10.0
+
+flutter:
+  uses-material-design: true
