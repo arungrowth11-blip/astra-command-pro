@@ -32,10 +32,12 @@ jobs:
           rm -rf ./android
           cp -r /tmp/scaffold/android ./android
           python3 tools/gen_icon.py
-          if [ -n "$KS_B64" ]; then
-            printf '%s' "$KS_B64" | base64 -d > android/app/astra-release.jks
-            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=astra-release.jks\n' "$KS_PASS" "$KS_PASS" "$KS_ALIAS" > android/key.properties
-          fi
+          KS_PASS=$(printf '%s' "$KS_PASS" | tr -d '\r\n')
+          KS_ALIAS=$(printf '%s' "$KS_ALIAS" | tr -d '\r\n')
+          test -n "$KS_B64" && test -n "$KS_PASS" && test -n "$KS_ALIAS"
+          printf '%s' "$KS_B64" | tr -d '\r\n' | base64 -d > android/app/astra-release.jks
+          keytool -list -keystore android/app/astra-release.jks -storepass "$KS_PASS" -alias "$KS_ALIAS"
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=astra-release.jks\n' "$KS_PASS" "$KS_PASS" "$KS_ALIAS" > android/key.properties
           python3 tools/patch_android.py
 
       - name: Install Dependencies & Build Release APK
