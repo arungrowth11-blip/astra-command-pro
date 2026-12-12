@@ -22,7 +22,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate Android Scaffold, Icon & Permanent Signing
+      - name: Generate Android Scaffold, Icon & Signing
         env:
           KS_B64: ${{ secrets.ASTRA_KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.ASTRA_KEYSTORE_PASS }}
@@ -36,49 +36,7 @@ jobs:
             printf '%s' "$KS_B64" | base64 -d > android/app/astra-release.jks
             printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=astra-release.jks\n' "$KS_PASS" "$KS_PASS" "$KS_ALIAS" > android/key.properties
           fi
-          python3 - << 'PY_INNER'
-          from pathlib import Path
-          m = Path("android/app/src/main/AndroidManifest.xml")
-          txt = m.read_text()
-          perms = (
-              '    <uses-permission android:name="android.permission.INTERNET"/>\n'
-              '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n'
-          )
-          if "android.permission.INTERNET" not in txt:
-              txt = txt.replace("<application", perms + "    <application", 1)
-          if "usesCleartextTraffic" not in txt:
-              txt = txt.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
-          txt = txt.replace('android:label="astra_command_pro"', 'android:label="Astra Command Pro"')
-          stt = '        <intent><action android:name="android.speech.RecognitionService" /></intent>\n'
-          if "RecognitionService" not in txt:
-              txt = txt.replace("<queries>", "<queries>\n" + stt, 1) if "<queries>" in txt else txt.replace("</manifest>", f"    <queries>\n{stt}    </queries>\n</manifest>", 1)
-          m.write_text(txt)
-
-          kts = Path("android/app/build.gradle.kts")
-          if kts.exists():
-              s = kts.read_text()
-              s = s.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
-              if Path("android/key.properties").exists():
-                  s = 'import java.util.Properties\nimport java.io.FileInputStream\n' + s
-                  sc = '''    signingConfigs {
-        create("release") {
-            val kp = Properties()
-            kp.load(FileInputStream(rootProject.file("key.properties")))
-            keyAlias = kp.getProperty("keyAlias")
-            keyPassword = kp.getProperty("keyPassword")
-            storeFile = file(kp.getProperty("storeFile"))
-            storePassword = kp.getProperty("storePassword")
-        }
-    }
-    buildTypes {'''
-                  assert "buildTypes {" in s and 'signingConfig = signingConfigs.getByName("debug")' in s
-                  s = s.replace("buildTypes {", sc, 1).replace(
-                      'signingConfig = signingConfigs.getByName("debug")',
-                      'signingConfig = signingConfigs.getByName("release")',
-                      1,
-                  )
-              kts.write_text(s)
-          PY_INNER
+          python3 tools/patch_android.py
 
       - name: Install Dependencies & Build Release APK
         run: |
@@ -99,7 +57,5 @@ jobs:
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest astra-command-pro.apk --clobber
           else
-            gh release create latest astra-command-pro.apk \
-              --title "Astra Command Pro (Latest)" \
-              --notes "Auto-built signed release APK for Astra Command Pro."
+            gh release create latest astra-command-pro.apk --title "Astra Command Pro (Latest)" --notes "Auto-built signed release APK for Astra Command Pro."
           fi
