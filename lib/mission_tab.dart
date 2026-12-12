@@ -139,14 +139,7 @@ class MissionTabState extends State<MissionTab> {
     widget.api.saveCachedHistory(_msgs);
     _scrollToEnd();
 
-    if (_ws != null) {
-      try {
-        _ws!.sink.add(jsonEncode({'message': text, 'session_id': 'default', 'model': _model}));
-        return;
-      } catch (_) {
-        _ws = null;
-      }
-    }
+    // Direct reliable HTTP over Tailscale WireGuard (zero silent WS drops)
     try {
       final res = await widget.api.sendChatHttp(text, _model);
       if (mounted) {
@@ -303,18 +296,41 @@ class MissionTabState extends State<MissionTab> {
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: gears.map((g) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(g.$2, style: const TextStyle(fontSize: 12)),
-                  selected: _model == g.$1,
-                  selectedColor: const Color.fromRGBO(0, 229, 255, 0.22),
-                  backgroundColor: kCardBg,
-                  onSelected: (_) => setState(() => _model = g.$1),
-                ),
-              );
-            }).toList(),
+            children: [
+              ...gears.map((g) {
+                final sel = _model == g.$1;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(
+                      g.$2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: sel ? kCyan : Colors.white70,
+                        fontWeight: sel ? FontWeight.w700 : FontWeight.normal,
+                      ),
+                    ),
+                    checkmarkColor: kCyan,
+                    selected: sel,
+                    selectedColor: const Color.fromRGBO(0, 229, 255, 0.18),
+                    backgroundColor: kCardBg,
+                    side: BorderSide(color: sel ? kCyan : kBorder),
+                    onSelected: (_) => setState(() => _model = g.$1),
+                  ),
+                );
+              }),
+              ActionChip(
+                avatar: const Icon(Icons.delete_outline_rounded, size: 15, color: kRed),
+                label: const Text('Clear', style: TextStyle(fontSize: 12, color: Colors.white70)),
+                backgroundColor: kCardBg,
+                side: const BorderSide(color: kBorder),
+                onPressed: () async {
+                  HapticFeedback.mediumImpact();
+                  try { await widget.api.clearHistory(); } catch (_) {}
+                  if (mounted) setState(() => _msgs.clear());
+                },
+              ),
+            ],
           ),
         ),
         Expanded(

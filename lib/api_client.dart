@@ -182,4 +182,12 @@ class AstraApi {
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Json;
   }
+
+  Future<void> clearHistory({String sessionId = 'default'}) async {
+    await http
+        .delete(Uri.parse('$baseUrl/api/history?session_id=$sessionId'), headers: headers)
+        .timeout(const Duration(seconds: 10));
+    final p = await SharedPreferences.getInstance();
+    await p.remove('cache_chat');
+  }
 }
