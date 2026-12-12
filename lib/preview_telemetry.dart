@@ -74,7 +74,7 @@ class _PreviewTabState extends State<PreviewTab> {
             children: [
               _preset('Engine Health', 'http://$host:8100/health'),
               _preset('Gateway :4000', 'http://$host:4000/health'),
-              _preset('Code IDE :8443', 'http://$host:8443'),
+              _preset('Code IDE :8443', 'https://crypto-bot.tailceafbc.ts.net:8443'),
               _preset('SearXNG :8888', 'http://$host:8888'),
             ],
           ),
