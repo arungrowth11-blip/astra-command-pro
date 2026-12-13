@@ -202,15 +202,15 @@ class _MissionTabState extends State<MissionTab> {
       Map<String, dynamic> res = {};
       bool streamed = false;
       try {
-        final hist = _msgs.take(10).map((m) => {'role': m.role, 'content': m.content}).toList();
+        final hist = _messages.take(10).map((m) => {'role': m.role, 'content': m.content}).toList();
         final sb = StringBuffer();
         await for (final ev in widget.api.streamChat(text, history: hist)) {
           final d = ev['delta'];
-          if (d != null && '\$d'.isNotEmpty) {
+          if (d != null && '$d'.isNotEmpty) {
             streamed = true;
-            sb.write('\$d');
-            if (mounted && _msgs.isNotEmpty && _msgs.last.role == 'assistant') {
-              setState(() { _msgs[_msgs.length - 1] = AstraMessage(role: 'assistant', content: sb.toString(), model: '${ev['model'] ?? 'v3-stream'}'); });
+            sb.write('$d');
+            if (mounted && _messages.isNotEmpty && _messages.last.role == 'assistant') {
+              setState(() { _messages[_messages.length - 1] = AstraMessage(role: 'assistant', content: sb.toString(), model: '${ev['model'] ?? 'v3-stream'}'); });
             }
           }
           if (ev['done'] == true) res = {'reply': sb.toString(), 'model': '${ev['model'] ?? 'v3-stream'}'};

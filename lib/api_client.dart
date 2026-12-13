@@ -265,11 +265,11 @@ class AstraApi {
     }
     return m;
   }
-  Future> startJob(String cmd, {String cwd = '/home/ubuntu', int timeout = 600}) async {
+  Future<Map<String, dynamic>> startJob(String cmd, {String cwd = '/home/ubuntu', int timeout = 600}) async {
     final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs'), headers: _hdrs(), body: jsonEncode({'cmd': cmd, 'cwd': cwd, 'timeout': timeout}));
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-  Future> getJob(String id) async {
+  Future<Map<String, dynamic>> getJob(String id) async {
     final r = await http.get(Uri.parse('$baseUrl/api/v3/jobs/$id'), headers: _hdrs(jsonBody: false));
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
@@ -277,7 +277,7 @@ class AstraApi {
     final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs/$id/kill'), headers: _hdrs(jsonBody: false));
     return r.statusCode == 200;
   }
-  Stream> streamChat(String message, {List> history = const []}) async* {
+  Stream<Map<String, dynamic>> streamChat(String message, {List<Map<String, dynamic>> history = const []}) async* {
     final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
     req.headers.addAll(_hdrs());
     req.body = jsonEncode({'message': message, 'history': history});
