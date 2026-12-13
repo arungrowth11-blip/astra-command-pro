@@ -1,31 +1,90 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'defaults.dart';
 
-typedef Json = Map<String, dynamic>;
-typedef JsonList = List<Json>;
+class AstraAttachment {
+  final String id;
+  final String filename;
+  final String kind;
+  final int size;
+  final String preview;
+
+  AstraAttachment({
+    required this.id,
+    required this.filename,
+    required this.kind,
+    required this.size,
+    this.preview = '',
+  });
+
+  factory AstraAttachment.fromJson(Map<String, dynamic> j) => AstraAttachment(
+        id: '${j['id'] ?? ''}',
+        filename: '${j['filename'] ?? 'file'}',
+        kind: '${j['kind'] ?? 'file'}',
+        size: int.tryParse('${j['size'] ?? 0}') ?? 0,
+        preview: '${j['preview'] ?? ''}',
+      );
+}
+
+class AstraMessage {
+  final String role;
+  final String content;
+  final List<AstraAttachment> attachments;
+  final String model;
+  final int latencyMs;
+
+  AstraMessage({
+    required this.role,
+    required this.content,
+    this.attachments = const [],
+    this.model = '',
+    this.latencyMs = 0,
+  });
+
+  factory AstraMessage.fromJson(Map<String, dynamic> j) {
+    final m = j['meta'] is Map ? j['meta'] as Map : {};
+    final a = (j['attachments'] is List ? j['attachments'] as List : [])
+        .whereType()
+        .map((e) => AstraAttachment.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return AstraMessage(
+      role: '${j['role'] ?? 'assistant'}',
+      content: '${j['content'] ?? ''}',
+      attachments: a,
+      model: '${m['model'] ?? ''}',
+      latencyMs: int.tryParse('${m['latency_ms'] ?? 0}') ?? 0,
+    );
+  }
+}
+
+class AstraSession {
+  final String id;
+  final String title;
+  final String model;
+  final double updatedAt;
+
+  AstraSession({required this.id, required this.title, required this.model, required this.updatedAt});
+
+  factory AstraSession.fromJson(Map<String, dynamic> j) => AstraSession(
+        id: '${j['id'] ?? 'default'}',
+        title: '${j['title'] ?? 'Chat'}',
+        model: '${j['model'] ?? 'astra-auto'}',
+        updatedAt: (j['updated_at'] is num) ? (j['updated_at'] as num).toDouble() : 0,
+      );
+}
 
 class AstraApi {
-  String baseUrl = 'http://100.71.59.44:8100';
-  String apiKey = 'astra-local-key';
+  static const String defaultIdeUrl = 'https://crypto-bot.tailceafbc.ts.net:8443';
+  String baseUrl = kDefaultBaseUrl;
+  String apiKey = kDefaultApiKey;
 
   Map<String, String> get headers => {
         'Content-Type': 'application/json',
         'X-Astra-Key': apiKey,
       };
 
-  String get hostOnly {
-    final uri = Uri.tryParse(baseUrl);
-    return uri?.host.isNotEmpty == true ? uri!.host : '100.71.59.44';
-  }
-
-  String get wsUrl {
-    final clean = baseUrl.replaceAll(RegExp(r'/+$'), '');
-    final wsBase = clean.startsWith('https://')
-        ? clean.replaceFirst('https://', 'wss://')
-        : clean.replaceFirst('http://', 'ws://');
-    return '$wsBase/ws/chat?token=${Uri.encodeComponent(apiKey)}';
-  }
+  String get hostOnly => Uri.tryParse(baseUrl)?.host.isNotEmpty == true ? Uri.parse(baseUrl).host : '100.71.59.44';
 
   Future<void> loadConfig() async {
     final p = await SharedPreferences.getInstance();
@@ -43,151 +102,151 @@ class AstraApi {
 
   Future<bool> checkHealth() async {
     try {
-      final r = await http
-          .get(Uri.parse('$baseUrl/health'))
-          .timeout(const Duration(seconds: 5));
+      final r = await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 6));
       return r.statusCode == 200;
     } catch (_) {
       return false;
     }
   }
 
-  Future<Json> getTelemetry() async {
-    final r = await http
-        .get(Uri.parse('$baseUrl/api/telemetry'), headers: headers)
-        .timeout(const Duration(seconds: 15));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    final data = jsonDecode(r.body) as Json;
-    final p = await SharedPreferences.getInstance();
-    await p.setString('cache_telemetry', r.body);
-    return data;
-  }
-
-  Future<Json?> getCachedTelemetry() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('cache_telemetry');
-    if (raw == null) return null;
+  Future<List<String>> fetchModels() async {
     try {
-      return jsonDecode(raw) as Json;
-    } catch (_) {
-      return null;
-    }
+      final r = await http.get(Uri.parse('$baseUrl/api/v2/models'), headers: headers).timeout(const Duration(seconds: 8));
+      if (r.statusCode == 200) {
+        final l = ((jsonDecode(r.body)['models'] as List?) ?? []).map((e) => '$e').toList();
+        if (l.isNotEmpty) return l;
+      }
+    } catch (_) {}
+    return ['astra-auto', 'astra-g1', 'astra-g2', 'astra-g3'];
   }
 
-  Future<JsonList> getHistory({String sessionId = 'default'}) async {
+  Future<AstraAttachment> uploadFile(String path, String name) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/upload'));
+    req.headers['X-Astra-Key'] = apiKey;
+    req.files.add(await http.MultipartFile.fromPath('file', path, filename: name));
+    final res = await req.send().timeout(const Duration(seconds: 60));
+    final body = await res.stream.bytesToString();
+    if (res.statusCode != 200) throw Exception('Upload ${res.statusCode}: $body');
+    return AstraAttachment.fromJson(jsonDecode(body) as Map<String, dynamic>);
+  }
+
+  Future<List<AstraSession>> fetchSessions() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v2/sessions'), headers: headers).timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) return [];
+    return ((jsonDecode(r.body)['sessions'] as List?) ?? [])
+        .whereType()
+        .map((e) => AstraSession.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<AstraMessage>> fetchHistory(String sid) async {
     final r = await http
-        .get(Uri.parse('$baseUrl/api/history?session_id=$sessionId&limit=50'),
-            headers: headers)
+        .get(Uri.parse('$baseUrl/api/v2/history?session_id=${Uri.encodeComponent(sid)}&limit=60'), headers: headers)
         .timeout(const Duration(seconds: 10));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    final list = ((jsonDecode(r.body)['messages'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
+    if (r.statusCode != 200) return [];
+    return ((jsonDecode(r.body)['messages'] as List?) ?? [])
+        .whereType()
+        .map((e) => AstraMessage.fromJson(Map<String, dynamic>.from(e)))
         .toList();
-    await saveCachedHistory(list);
-    return list;
   }
 
-  Future<JsonList> getCachedHistory() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('cache_chat');
-    if (raw == null) return [];
-    try {
-      return (jsonDecode(raw) as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } catch (_) {
-      return [];
-    }
+  Future<void> deleteSession(String sid) async {
+    await http
+        .delete(Uri.parse('$baseUrl/api/v2/history?session_id=${Uri.encodeComponent(sid)}'), headers: headers)
+        .timeout(const Duration(seconds: 10));
   }
 
-  Future<void> saveCachedHistory(JsonList msgs) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('cache_chat', jsonEncode(msgs));
-  }
-
-  Future<Json> sendChatHttp(String message, String model) async {
+  Future> sendChat({
+    required String message,
+    required String sessionId,
+    required String model,
+    List<String> attachmentIds = const [],
+  }) async {
     final r = await http
         .post(
-          Uri.parse('$baseUrl/api/chat'),
+          Uri.parse('$baseUrl/api/v2/chat'),
           headers: headers,
-          body: jsonEncode(
-              {'message': message, 'session_id': 'default', 'model': model}),
+          body: jsonEncode({
+            'message': message,
+            'session_id': sessionId,
+            'model': model,
+            'attachment_ids': attachmentIds,
+          }),
         )
-        .timeout(const Duration(seconds: 120));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}:${r.body}');
-    return jsonDecode(r.body) as Json;
+        .timeout(const Duration(seconds: 150));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}: ${r.body}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
-  Future<JsonList> getRepos() async {
-    final r = await http
-        .get(Uri.parse('$baseUrl/api/repos'), headers: headers)
-        .timeout(const Duration(seconds: 15));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return ((jsonDecode(r.body)['repos'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
-  }
-
-  Future<Json> getRepoDiff(String repo) async {
-    final r = await http
-        .get(Uri.parse('$baseUrl/api/repos/${Uri.encodeComponent(repo)}/diff'),
-            headers: headers)
-        .timeout(const Duration(seconds: 15));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Json;
-  }
-
-  Future<Json> runAider(String repo, String instruction, String model) async {
+  Future> runShell(String cmd, {String? cwd}) async {
     final r = await http
         .post(
-          Uri.parse('$baseUrl/api/aider/run'),
+          Uri.parse('$baseUrl/api/v2/shell'),
+          headers: headers,
+          body: jsonEncode({'cmd': cmd, if (cwd != null) 'cwd': cwd}),
+        )
+        .timeout(const Duration(seconds: 40));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}: ${r.body}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future> runAider({
+    required String repo,
+    required String instruction,
+    List<String> files = const [],
+    String model = 'openai/astra-g2',
+    List<String> attachmentIds = const [],
+  }) async {
+    final r = await http
+        .post(
+          Uri.parse('$baseUrl/api/v2/aider'),
           headers: headers,
           body: jsonEncode({
             'repo': repo,
             'instruction': instruction,
+            'files': files,
             'model': model,
-            'files': []
+            'attachment_ids': attachmentIds,
           }),
         )
         .timeout(const Duration(seconds: 190));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}:${r.body}');
-    return jsonDecode(r.body) as Json;
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}: ${r.body}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
-  Future<String> buildDebugBundle({
-    String? repo,
-    String service = 'crypto-bot-v2',
-    String errorNote = '',
-  }) async {
+  Future<List<String>> fetchRepos() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/repos'), headers: headers).timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) return [];
+    final d = jsonDecode(r.body);
+    final raw = d is List ? d : ((d['repos'] as List?) ?? []);
+    return raw.map((e) => e is Map ? '${e['name'] ?? ''}' : '$e').where((s) => s.isNotEmpty).toList();
+  }
+
+  Future<String> fetchRepoDiff(String repo) async {
+    final r = await http
+        .get(Uri.parse('$baseUrl/api/repos/${Uri.encodeComponent(repo)}/diff'), headers: headers)
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) return 'HTTP ${r.statusCode}: ${r.body}';
+    final d = jsonDecode(r.body);
+    return '${d['diff'] ?? d['output'] ?? r.body}';
+  }
+
+  Future> fetchTelemetry() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/telemetry'), headers: headers).timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<String> buildDebugBundle({String? repo, String service = 'crypto-bot-v2', String errorNote = ''}) async {
     final r = await http
         .post(
           Uri.parse('$baseUrl/api/debug-bundle'),
           headers: headers,
-          body: jsonEncode({
-            'repo': repo,
-            'service': service,
-            'error_note': errorNote,
-            'files': [],
-          }),
+          body: jsonEncode({'repo': repo, 'service': service, 'error_note': errorNote}),
         )
-        .timeout(const Duration(seconds: 25));
+        .timeout(const Duration(seconds: 30));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return (jsonDecode(r.body)['bundle_markdown'] ?? '').toString();
-  }
-
-  Future<Json> runQuickCommand(String action) async {
-    final r = await http
-        .post(Uri.parse('$baseUrl/api/command/$action'), headers: headers)
-        .timeout(const Duration(seconds: 35));
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Json;
-  }
-
-  Future<void> clearHistory({String sessionId = 'default'}) async {
-    await http
-        .delete(Uri.parse('$baseUrl/api/history?session_id=$sessionId'), headers: headers)
-        .timeout(const Duration(seconds: 10));
-    final p = await SharedPreferences.getInstance();
-    await p.remove('cache_chat');
+    final d = jsonDecode(r.body);
+    return '${d['bundle'] ?? d['text'] ?? r.body}';
   }
 }

@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -6,19 +7,26 @@ import 'theme.dart';
 
 class StudioTab extends StatefulWidget {
   final AstraApi api;
-  const StudioTab({super.key, required this.api});
+  final Future<void> Function([String? url]) onOpenIde;
+  const StudioTab({super.key, required this.api, required this.onOpenIde});
 
   @override
   State<StudioTab> createState() => _StudioTabState();
 }
 
 class _StudioTabState extends State<StudioTab> {
-  final TextEditingController _aiderCtrl = TextEditingController();
-  JsonList _repos = [];
-  String? _selected;
-  String _diff = '';
+  int _mode = 0; // 0=Aider, 1=Shell, 2=Diff
+  List<String> _repos = [];
+  String? _repo;
+  bool _busy = false;
   String _output = '';
-  bool _loading = false;
+  int? _exitCode;
+
+  final TextEditingController _aiderInstr = TextEditingController();
+  final TextEditingController _aiderFiles = TextEditingController();
+  final TextEditingController _shellCmd = TextEditingController();
+  String _aiderModel = 'openai/astra-g2';
+  final List<AstraAttachment> _atts = [];
 
   @override
   void initState() {
@@ -26,245 +34,337 @@ class _StudioTabState extends State<StudioTab> {
     _loadRepos();
   }
 
-  @override
-  void dispose() {
-    _aiderCtrl.dispose();
-    super.dispose();
-  }
-
   Future<void> _loadRepos() async {
-    setState(() => _loading = true);
-    try {
-      final list = await widget.api.getRepos();
-      if (mounted) {
-        setState(() {
-          _repos = list;
-          _loading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
-    }
+    final r = await widget.api.fetchRepos();
+    if (!mounted) return;
+    setState(() {
+      _repos = r;
+      if (_repo == null && r.isNotEmpty) _repo = r.first;
+    });
   }
 
-  Future<void> _selectRepo(String name) async {
-    setState(() {
-      _selected = name;
-      _loading = true;
-      _output = '';
-    });
+  void _snack(String msg, [Color c = AstraColors.emerald]) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), backgroundColor: c, duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _attachDoc() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.any);
+    if (res == null || res.files.single.path == null) return;
+    setState(() => _busy = true);
     try {
-      final d = await widget.api.getRepoDiff(name);
-      if (mounted) {
-        setState(() {
-          _diff = (d['diff'] ?? '').toString();
-          _output = (d['status'] ?? '').toString();
-          _loading = false;
-        });
-      }
+      final a = await widget.api.uploadFile(res.files.single.path!, res.files.single.name);
+      if (!mounted) return;
+      setState(() => _atts.add(a));
+      _snack('Attached to Aider: ${a.filename}');
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _output = 'Diff load error: $e';
-          _loading = false;
-        });
-      }
+      _snack('Upload failed: $e', AstraColors.rose);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _runAider() async {
-    if (_selected == null || _aiderCtrl.text.trim().isEmpty) return;
-    HapticFeedback.mediumImpact();
+    if (_repo == null || _aiderInstr.text.trim().isEmpty) return;
     setState(() {
-      _loading = true;
-      _output = 'Running Aider AST engine on $_selected...';
+      _busy = true;
+      _output = 'Running Aider on $_repo...';
+      _exitCode = null;
     });
     try {
-      final res = await widget.api.runAider(_selected!, _aiderCtrl.text.trim(), 'openai/astra-g2');
-      if (mounted) {
-        setState(() {
-          _output = (res['output'] ?? '').toString();
-          _diff = (res['diff'] ?? '').toString();
-          _loading = false;
-        });
-      }
+      final files = _aiderFiles.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+      final res = await widget.api.runAider(
+        repo: _repo!,
+        instruction: _aiderInstr.text.trim(),
+        files: files,
+        model: _aiderModel,
+        attachmentIds: _atts.map((e) => e.id).toList(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _exitCode = int.tryParse('${res['exit_code']}');
+        _output = '${res['output'] ?? ''}';
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _output = 'Aider error: $e';
-          _loading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() => _output = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _shareDebugBundle() async {
-    HapticFeedback.mediumImpact();
-    setState(() => _loading = true);
+  Future<void> _runShell([String? cmd]) async {
+    final c = (cmd ?? _shellCmd.text).trim();
+    if (c.isEmpty) return;
+    if (cmd != null) _shellCmd.text = cmd;
+    setState(() {
+      _busy = true;
+      _output = '\$ $c\nRunning...';
+      _exitCode = null;
+    });
     try {
-      final md = await widget.api.buildDebugBundle(
-        repo: _selected,
-        errorNote: _aiderCtrl.text.trim(),
-      );
-      if (mounted) setState(() => _loading = false);
-      await Share.share(md, subject: 'Astra Debug Bundle (${_selected ?? "VPS"})');
+      final cwd = _repo != null ? '/home/ubuntu/$_repo' : '/home/ubuntu';
+      final res = await widget.api.runShell(c, cwd: cwd);
+      if (!mounted) return;
+      setState(() {
+        _exitCode = int.tryParse('${res['exit_code']}');
+        _output = '${res['output'] ?? ''}';
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() => _loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bundle error: $e')));
-      }
+      if (!mounted) return;
+      setState(() => _output = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _loadDiff() async {
+    if (_repo == null) return;
+    setState(() {
+      _busy = true;
+      _output = 'Fetching git diff...';
+      _exitCode = null;
+    });
+    try {
+      final d = await widget.api.fetchRepoDiff(_repo!);
+      if (!mounted) return;
+      setState(() => _output = d.trim().isEmpty ? '(No uncommitted changes in $_repo)' : d);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _output = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _renderDiff(String diff) {
+    final lines = diff.split('\n');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: lines.map((line) {
+        Color color = AstraColors.textPrimary;
+        Color? bg;
+        if (line.startsWith('+') && !line.startsWith('+++')) {
+          color = AstraColors.emerald;
+          bg = const Color(0x1810B981);
+        } else if (line.startsWith('-') && !line.startsWith('---')) {
+          color = AstraColors.rose;
+          bg = const Color(0x18F43F5E);
+        } else if (line.startsWith('@@')) {
+          color = AstraColors.cyan;
+        }
+        return Container(
+          width: double.infinity,
+          color: bg,
+          padding: const EdgeInsets.symmetric(vertical: 1, horizontal: 4),
+          child: Text(line, style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, color: color)),
+        );
+      }).toList(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final diffLines = _diff.isEmpty ? <String>[] : _diff.split('\n');
-    return RefreshIndicator(
-      onRefresh: _loadRepos,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Row(
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        AstraCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
             children: [
-              const Text('VPS GIT REPOS',
-                  style: TextStyle(color: kCyan, fontWeight: FontWeight.w800, fontSize: 12)),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: _shareDebugBundle,
-                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                label: const Text('Ask Gemini / GPT'),
+              const Icon(Icons.folder_special_rounded, color: AstraColors.emerald, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _repos.contains(_repo) ? _repo : null,
+                    hint: const Text('Select Repo', style: TextStyle(fontSize: 13)),
+                    isExpanded: true,
+                    dropdownColor: AstraColors.surfaceAlt,
+                    items: _repos.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)))).toList(),
+                    onChanged: (v) => setState(() => _repo = v),
+                  ),
+                ),
+              ),
+              IconButton(onPressed: _loadRepos, icon: const Icon(Icons.refresh_rounded, size: 19)),
+              FilledButton.tonalIcon(
+                onPressed: () => widget.onOpenIde(),
+                style: FilledButton.styleFrom(backgroundColor: const Color(0x2206B6D4), foregroundColor: AstraColors.cyan),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('VS Code', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               ),
             ],
           ),
-          SizedBox(
-            height: 78,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: _repos.length,
-              itemBuilder: (_, i) {
-                final r = _repos[i];
-                final name = r['name'].toString();
-                final sel = name == _selected;
-                return GestureDetector(
-                  onTap: () => _selectRepo(name),
-                  child: Container(
-                    width: 190,
-                    margin: const EdgeInsets.only(right: 10),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: sel ? const Color(0xFF1A2234) : kCardBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: sel ? kCyan : kBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Dirty: ${r['dirty_files']} • ${r['branch']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: Colors.white60),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: kCardBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: kBorder),
-            ),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(value: 0, icon: Icon(Icons.smart_toy_outlined, size: 16), label: Text('Aider')),
+            ButtonSegment(value: 1, icon: Icon(Icons.terminal_rounded, size: 16), label: Text('VPS Shell')),
+            ButtonSegment(value: 2, icon: Icon(Icons.difference_outlined, size: 16), label: Text('Git Diff')),
+          ],
+          selected: {_mode},
+          onSelectionChanged: (s) {
+            setState(() => _mode = s.first);
+            if (s.first == 2) _loadDiff();
+          },
+        ),
+        const SizedBox(height: 12),
+        if (_mode == 0)
+          AstraCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _selected == null ? 'Select a repo above to launch Aider' : 'AIDER STUDIO: $_selected',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _aiderCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    hintText: 'Code change instruction ya bug note likhein...',
-                    filled: true,
-                    fillColor: kOledBg,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _selected == null || _loading ? null : _runAider,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Run Aider'),
-                      ),
+                    const Text('Aider Autonomous Task', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                    const Spacer(),
+                    DropdownButton<String>(
+                      value: _aiderModel,
+                      underline: const SizedBox(),
+                      dropdownColor: AstraColors.surfaceAlt,
+                      style: const TextStyle(fontSize: 12, color: AstraColors.emerald, fontWeight: FontWeight.w700),
+                      items: const [
+                        DropdownMenuItem(value: 'openai/astra-g2', child: Text('astra-g2')),
+                        DropdownMenuItem(value: 'openai/astra-g1', child: Text('astra-g1')),
+                        DropdownMenuItem(value: 'openai/astra-auto', child: Text('astra-auto')),
+                      ],
+                      onChanged: (v) => setState(() => _aiderModel = v ?? 'openai/astra-g2'),
                     ),
-                    const SizedBox(width: 8),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _aiderInstr,
+                  maxLines: 3,
+                  decoration: const InputDecoration(hintText: 'Describe code change, bug fix, or feature...'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _aiderFiles,
+                  decoration: const InputDecoration(hintText: 'Target files (optional, comma separated)'),
+                ),
+                if (_atts.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    children: _atts
+                        .map((a) => InputChip(
+                              label: Text(a.filename, style: const TextStyle(fontSize: 11)),
+                              onDeleted: () => setState(() => _atts.remove(a)),
+                            ))
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
                     OutlinedButton.icon(
-                      onPressed: _loading ? null : _shareDebugBundle,
-                      icon: const Icon(Icons.share_rounded, size: 16),
-                      label: const Text('1-Tap Bundle'),
+                      onPressed: _busy ? null : _attachDoc,
+                      icon: const Icon(Icons.attach_file_rounded, size: 17),
+                      label: const Text('Attach Spec/Log'),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: AstraColors.emerald, foregroundColor: Colors.black),
+                      onPressed: _busy ? null : _runAider,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('Run Aider', style: TextStyle(fontWeight: FontWeight.w800)),
                     ),
                   ],
                 ),
               ],
             ),
           ),
-          if (_loading) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
-          if (_output.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Text('TERMINAL OUTPUT', style: TextStyle(color: kCyan, fontSize: 11, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0E0E15),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kBorder),
-              ),
-              child: SelectableText(_output, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5)),
+        if (_mode == 1)
+          AstraCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Direct VPS Shell', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final q in ['git status -s', 'git log -n 5 --oneline', 'docker ps', 'free -h', 'df -h /', 'ls -la'])
+                      ActionChip(
+                        label: Text(q, style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                        backgroundColor: AstraColors.surfaceAlt,
+                        onPressed: _busy ? null : () => _runShell(q),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _shellCmd,
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                        decoration: const InputDecoration(hintText: 'Enter bash command...'),
+                        onSubmitted: (_) => _runShell(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: AstraColors.emerald, foregroundColor: Colors.black, padding: const EdgeInsets.all(14)),
+                      onPressed: _busy ? null : () => _runShell(),
+                      child: const Icon(Icons.send_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-          if (diffLines.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Text('GIT DIFF', style: TextStyle(color: kCyan, fontSize: 11, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0E0E15),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kBorder),
+          ),
+        if (_mode == 2)
+          Row(
+            children: [
+              FilledButton.tonalIcon(onPressed: _busy ? null : _loadDiff, icon: const Icon(Icons.refresh_rounded, size: 17), label: const Text('Refresh Diff')),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _output.isEmpty ? null : () => Share.share(_output),
+                icon: const Icon(Icons.share_rounded, size: 17),
+                label: const Text('Share'),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: diffLines.take(200).map((line) {
-                  Color c = Colors.white70;
-                  if (line.startsWith('+') && !line.startsWith('+++')) c = kGreen;
-                  if (line.startsWith('-') && !line.startsWith('---')) c = kRed;
-                  if (line.startsWith('@@')) c = kCyan;
-                  return Text(line, style: TextStyle(fontFamily: 'monospace', fontSize: 11, color: c));
-                }).toList(),
+            ],
+          ),
+        const SizedBox(height: 12),
+        AstraCard(
+          bgColor: const Color(0xFF04070C),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text('OUTPUT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AstraColors.textMuted, letterSpacing: 1.2)),
+                  const SizedBox(width: 8),
+                  if (_exitCode != null) AstraPill(label: 'EXIT $_exitCode', color: _exitCode == 0 ? AstraColors.emerald : AstraColors.rose),
+                  if (_busy) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AstraColors.emerald)),
+                  const Spacer(),
+                  if (_output.isNotEmpty)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.copy_rounded, size: 16, color: AstraColors.textMuted),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: _output));
+                        _snack('Output copied');
+                      },
+                    ),
+                ],
               ),
-            ),
-          ],
-        ],
-      ),
+              const Divider(height: 14),
+              if (_mode == 2 && _output.isNotEmpty)
+                SingleChildScrollView(scrollDirection: Axis.horizontal, child: _renderDiff(_output))
+              else
+                SelectableText(
+                  _output.isEmpty ? 'Ready.' : _output,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.45, color: AstraColors.textPrimary),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
