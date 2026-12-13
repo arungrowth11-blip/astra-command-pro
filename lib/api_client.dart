@@ -91,6 +91,7 @@ class AstraApi {
     final p = await SharedPreferences.getInstance();
     baseUrl = p.getString('astra_url') ?? baseUrl;
     apiKey = p.getString('astra_key') ?? apiKey;
+    v3Token = p.getString(kPrefV3Token) ?? v3Token;
   }
 
   Future<void> saveConfig(String url, String key) async {
@@ -257,7 +258,7 @@ class AstraApi {
     await p.setString(kPrefV3Token, v3Token);
   }
   Map<String, String> _hdrs({bool jsonBody = true}) {
-    final m = <String, String>{'X-API-Key': apiKey};
+    final m = <String, String>{'X-API-Key': apiKey, 'X-Astra-Key': apiKey};
     if (jsonBody) m['Content-Type'] = 'application/json';
     if (v3Token.isNotEmpty) {
       m['X-Astra-Token'] = v3Token;

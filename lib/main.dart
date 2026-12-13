@@ -93,6 +93,8 @@ class _AstraShellState extends State<AstraShell> {
             TextField(controller: u, decoration: const InputDecoration(labelText: 'Engine Base URL (:8100)')),
             const SizedBox(height: 12),
             TextField(controller: k, obscureText: true, decoration: const InputDecoration(labelText: 'X-Astra-Key')),
+            const SizedBox(height: 12),
+            TextField(controller: t, obscureText: true, decoration: const InputDecoration(labelText: 'V3 Token (X-Astra-Token)')),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
@@ -147,7 +149,7 @@ class _AstraShellState extends State<AstraShell> {
             const SizedBox(width: 10),
             const Text('ASTRA', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.6, fontSize: 16)),
             const SizedBox(width: 6),
-            const AstraPill(label: 'PRO v2'),
+            const AstraPill(label: 'PRO v3'),
           ],
         ),
         actions: [
