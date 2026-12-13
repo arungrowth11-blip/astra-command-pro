@@ -15,6 +15,8 @@ class StudioTab extends StatefulWidget {
 }
 
 class _StudioTabState extends State<StudioTab> {
+  final List<String> _hist = [];
+  String? _jobId;
   int _mode = 0; // 0=Aider, 1=Shell, 2=Diff
   List<String> _repos = [];
   String? _repo;
@@ -285,7 +287,7 @@ class _StudioTabState extends State<StudioTab> {
                     FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: AstraColors.emerald, foregroundColor: Colors.black),
                       onPressed: _busy ? null : _runAider,
-                      icon: const _busy && _jobId != null ? const Icon(Icons.stop_rounded) : const Icon(Icons.play_arrow_rounded),
+                      icon: (_busy && _jobId != null) ? const Icon(Icons.stop_rounded) : const Icon(Icons.play_arrow_rounded),
                       label: const Text('Run Aider', style: TextStyle(fontWeight: FontWeight.w800)),
                     ),
                   ],
