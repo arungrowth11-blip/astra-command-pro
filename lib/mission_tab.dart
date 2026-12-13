@@ -210,13 +210,13 @@ class _MissionTabState extends State<MissionTab> {
             streamed = true;
             sb.write('\$d');
             if (mounted && _msgs.isNotEmpty && _msgs.last.role == 'assistant') {
-              setState(() { _msgs[_msgs.length - 1] = AstraMessage(role: 'assistant', content: sb.toString(), model: '\${ev['model'] ?? 'v3-stream'}'); });
+              setState(() { _msgs[_msgs.length - 1] = AstraMessage(role: 'assistant', content: sb.toString(), model: '${ev['model'] ?? 'v3-stream'}'); });
             }
           }
-          if (ev['done'] == true) res = {'reply': sb.toString(), 'model': '\${ev['model'] ?? 'v3-stream'}'};
+          if (ev['done'] == true) res = {'reply': sb.toString(), 'model': '${ev['model'] ?? 'v3-stream'}'};
         }
       } catch (_) { streamed = false; }
-      if (!streamed || ('\${res['reply'] ?? ''}').trim().isEmpty) {
+      if (!streamed || ('${res['reply'] ?? ''}').trim().isEmpty) {
         res = await widget.api.sendChat(
           message: text,
           sessionId: _sessionId,
