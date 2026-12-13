@@ -110,14 +110,14 @@ class _StudioTabState extends State<StudioTab> {
       Map<String, dynamic> res;
       try {
         final st = await widget.api.startJob(c, cwd: cwd);
-        final jid = '\${st['job_id'] ?? ''}';
+        final jid = '${st['job_id'] ?? ''}';
         if (jid.isNotEmpty) {
           if (mounted) setState(() => _jobId = jid);
           Map<String, dynamic> cur = st;
           for (int i = 0; i < 300; i++) {
             await Future.delayed(const Duration(milliseconds: 700));
             cur = await widget.api.getJob(jid);
-            final s = '\${cur['status'] ?? ''}';
+            final s = '${cur['status'] ?? ''}';
             if (mounted) setState(() => _output = '\$ $c [$s]\n${cur['output'] ?? ''}');
             if (s != 'running') break;
           }
