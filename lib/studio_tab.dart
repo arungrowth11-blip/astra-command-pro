@@ -118,7 +118,7 @@ class _StudioTabState extends State<StudioTab> {
             await Future.delayed(const Duration(milliseconds: 700));
             cur = await widget.api.getJob(jid);
             final s = '\${cur['status'] ?? ''}';
-            if (mounted) setState(() => _output = '\$ \$c [\$s]\n\${cur['output'] ?? ''}');
+            if (mounted) setState(() => _output = '\$ $c [$s]\n${cur['output'] ?? ''}');
             if (s != 'running') break;
           }
           res = cur;
