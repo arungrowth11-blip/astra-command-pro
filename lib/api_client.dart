@@ -45,7 +45,7 @@ class AstraMessage {
   factory AstraMessage.fromJson(Map<String, dynamic> j) {
     final m = j['meta'] is Map ? j['meta'] as Map : {};
     final a = (j['attachments'] is List ? j['attachments'] as List : [])
-        .whereType()
+        .whereType<Map>()
         .map((e) => AstraAttachment.fromJson(Map<String, dynamic>.from(e)))
         .toList();
     return AstraMessage(
@@ -134,7 +134,7 @@ class AstraApi {
     final r = await http.get(Uri.parse('$baseUrl/api/v2/sessions'), headers: headers).timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return [];
     return ((jsonDecode(r.body)['sessions'] as List?) ?? [])
-        .whereType()
+        .whereType<Map>()
         .map((e) => AstraSession.fromJson(Map<String, dynamic>.from(e)))
         .toList();
   }
@@ -145,7 +145,7 @@ class AstraApi {
         .timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return [];
     return ((jsonDecode(r.body)['messages'] as List?) ?? [])
-        .whereType()
+        .whereType<Map>()
         .map((e) => AstraMessage.fromJson(Map<String, dynamic>.from(e)))
         .toList();
   }
@@ -156,7 +156,7 @@ class AstraApi {
         .timeout(const Duration(seconds: 10));
   }
 
-  Future> sendChat({
+  Future<Map<String, dynamic>> sendChat({
     required String message,
     required String sessionId,
     required String model,
@@ -178,7 +178,7 @@ class AstraApi {
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
-  Future> runShell(String cmd, {String? cwd}) async {
+  Future<Map<String, dynamic>> runShell(String cmd, {String? cwd}) async {
     final r = await http
         .post(
           Uri.parse('$baseUrl/api/v2/shell'),
@@ -190,7 +190,7 @@ class AstraApi {
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
-  Future> runAider({
+  Future<Map<String, dynamic>> runAider({
     required String repo,
     required String instruction,
     List<String> files = const [],
@@ -231,7 +231,7 @@ class AstraApi {
     return '${d['diff'] ?? d['output'] ?? r.body}';
   }
 
-  Future> fetchTelemetry() async {
+  Future<Map<String, dynamic>> fetchTelemetry() async {
     final r = await http.get(Uri.parse('$baseUrl/api/telemetry'), headers: headers).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;

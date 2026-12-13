@@ -355,7 +355,7 @@ class _MissionTabState extends State<MissionTab> {
       isScrollControlled: true,
       backgroundColor: AstraColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => FutureBuilder>(
+      builder: (ctx) => FutureBuilder<Map<String, dynamic>>(
         future: widget.api.runShell(code),
         builder: (_, snap) {
           final done = snap.connectionState == ConnectionState.done;
