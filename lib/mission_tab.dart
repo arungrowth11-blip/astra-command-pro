@@ -199,12 +199,31 @@ class _MissionTabState extends State<MissionTab> {
     _jumpBottom();
 
     try {
-      final res = await widget.api.sendChat(
-        message: text,
-        sessionId: _sessionId,
-        model: _model,
-        attachmentIds: atts.map((a) => a.id).toList(),
-      );
+      Map<String, dynamic> res = {};
+      bool streamed = false;
+      try {
+        final hist = _msgs.take(10).map((m) => {'role': m.role, 'content': m.content}).toList();
+        final sb = StringBuffer();
+        await for (final ev in widget.api.streamChat(text, history: hist)) {
+          final d = ev['delta'];
+          if (d != null && '\$d'.isNotEmpty) {
+            streamed = true;
+            sb.write('\$d');
+            if (mounted && _msgs.isNotEmpty && _msgs.last.role == 'assistant') {
+              setState(() { _msgs[_msgs.length - 1] = AstraMessage(role: 'assistant', content: sb.toString(), model: '\${ev['model'] ?? 'v3-stream'}'); });
+            }
+          }
+          if (ev['done'] == true) res = {'reply': sb.toString(), 'model': '\${ev['model'] ?? 'v3-stream'}'};
+        }
+      } catch (_) { streamed = false; }
+      if (!streamed || ('\${res['reply'] ?? ''}').trim().isEmpty) {
+        res = await widget.api.sendChat(
+          message: text,
+          sessionId: _sessionId,
+          model: _model,
+          attachmentIds: atts.map((a) => a.id).toList(),
+        );
+      }
       if (!mounted) return;
       setState(() {
         _messages.add(AstraMessage(

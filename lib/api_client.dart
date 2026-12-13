@@ -78,6 +78,7 @@ class AstraApi {
   static const String defaultIdeUrl = 'https://crypto-bot.tailceafbc.ts.net:8443';
   String baseUrl = kDefaultBaseUrl;
   String apiKey = kDefaultApiKey;
+  String v3Token = "";
 
   Map<String, String> get headers => {
         'Content-Type': 'application/json',
@@ -248,5 +249,43 @@ class AstraApi {
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     final d = jsonDecode(r.body);
     return '${d['bundle'] ?? d['text'] ?? r.body}';
+  }
+
+  Future<void> saveV3Token(String tok) async {
+    final p = await SharedPreferences.getInstance();
+    v3Token = tok.trim();
+    await p.setString(kPrefV3Token, v3Token);
+  }
+  Map<String, String> _hdrs({bool jsonBody = true}) {
+    final m = <String, String>{'X-API-Key': apiKey};
+    if (jsonBody) m['Content-Type'] = 'application/json';
+    if (v3Token.isNotEmpty) {
+      m['X-Astra-Token'] = v3Token;
+      m['Authorization'] = 'Bearer $v3Token';
+    }
+    return m;
+  }
+  Future> startJob(String cmd, {String cwd = '/home/ubuntu', int timeout = 600}) async {
+    final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs'), headers: _hdrs(), body: jsonEncode({'cmd': cmd, 'cwd': cwd, 'timeout': timeout}));
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+  Future> getJob(String id) async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v3/jobs/$id'), headers: _hdrs(jsonBody: false));
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+  Future<bool> killJob(String id) async {
+    final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs/$id/kill'), headers: _hdrs(jsonBody: false));
+    return r.statusCode == 200;
+  }
+  Stream> streamChat(String message, {List> history = const []}) async* {
+    final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
+    req.headers.addAll(_hdrs());
+    req.body = jsonEncode({'message': message, 'history': history});
+    final resp = await http.Client().send(req);
+    await for (final line in resp.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+      if (line.startsWith('data: ')) {
+        yield jsonDecode(line.substring(6)) as Map<String, dynamic>;
+      }
+    }
   }
 }

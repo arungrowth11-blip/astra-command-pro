@@ -76,6 +76,7 @@ class _AstraShellState extends State<AstraShell> {
   void _showSettings() {
     final u = TextEditingController(text: _api.baseUrl);
     final k = TextEditingController(text: _api.apiKey);
+    final t = TextEditingController(text: _api.v3Token);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -104,6 +105,7 @@ class _AstraShellState extends State<AstraShell> {
                 ),
                 onPressed: () async {
                   await _api.saveConfig(u.text, k.text);
+                  await _api.saveV3Token(t.text);
                   if (ctx.mounted) Navigator.pop(ctx);
                   await _refreshHealth();
                 },

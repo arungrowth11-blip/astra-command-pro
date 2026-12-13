@@ -60,7 +60,7 @@ class _StudioTabState extends State<StudioTab> {
     } catch (e) {
       _snack('Upload failed: $e', AstraColors.rose);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() { _busy = false; _jobId = null; });
     }
   }
 
@@ -89,14 +89,15 @@ class _StudioTabState extends State<StudioTab> {
       if (!mounted) return;
       setState(() => _output = 'Error: $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() { _busy = false; _jobId = null; });
     }
   }
 
   Future<void> _runShell([String? cmd]) async {
     final c = (cmd ?? _shellCmd.text).trim();
     if (c.isEmpty) return;
-    if (cmd != null) _shellCmd.text = cmd;
+    _shellCmd.clear();
+    _hist.remove(c); _hist.insert(0, c); if (_hist.length > 6) _hist.removeLast();
     setState(() {
       _busy = true;
       _output = '\$ $c\nRunning...';
@@ -104,7 +105,23 @@ class _StudioTabState extends State<StudioTab> {
     });
     try {
       final cwd = _repo != null ? '/home/ubuntu/$_repo' : '/home/ubuntu';
-      final res = await widget.api.runShell(c, cwd: cwd);
+      Map<String, dynamic> res;
+      try {
+        final st = await widget.api.startJob(c, cwd: cwd);
+        final jid = '\${st['job_id'] ?? ''}';
+        if (jid.isNotEmpty) {
+          if (mounted) setState(() => _jobId = jid);
+          Map<String, dynamic> cur = st;
+          for (int i = 0; i < 300; i++) {
+            await Future.delayed(const Duration(milliseconds: 700));
+            cur = await widget.api.getJob(jid);
+            final s = '\${cur['status'] ?? ''}';
+            if (mounted) setState(() => _output = '\$ \$c [\$s]\n\${cur['output'] ?? ''}');
+            if (s != 'running') break;
+          }
+          res = cur;
+        } else { res = await widget.api.runShell(c, cwd: cwd); }
+      } catch (_) { res = await widget.api.runShell(c, cwd: cwd); }
       if (!mounted) return;
       setState(() {
         _exitCode = int.tryParse('${res['exit_code']}');
@@ -114,7 +131,7 @@ class _StudioTabState extends State<StudioTab> {
       if (!mounted) return;
       setState(() => _output = 'Error: $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() { _busy = false; _jobId = null; });
     }
   }
 
@@ -133,7 +150,7 @@ class _StudioTabState extends State<StudioTab> {
       if (!mounted) return;
       setState(() => _output = 'Error: $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() { _busy = false; _jobId = null; });
     }
   }
 
@@ -268,7 +285,7 @@ class _StudioTabState extends State<StudioTab> {
                     FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: AstraColors.emerald, foregroundColor: Colors.black),
                       onPressed: _busy ? null : _runAider,
-                      icon: const Icon(Icons.play_arrow_rounded),
+                      icon: const _busy && _jobId != null ? const Icon(Icons.stop_rounded) : const Icon(Icons.play_arrow_rounded),
                       label: const Text('Run Aider', style: TextStyle(fontWeight: FontWeight.w800)),
                     ),
                   ],
@@ -287,7 +304,7 @@ class _StudioTabState extends State<StudioTab> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final q in ['git status -s', 'git log -n 5 --oneline', 'docker ps', 'free -h', 'df -h /', 'ls -la'])
+                    for (final q in [..._hist, 'git status -s', 'docker ps', 'free -h', 'df -h /'].toSet().take(8))
                       ActionChip(
                         label: Text(q, style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
                         backgroundColor: AstraColors.surfaceAlt,
@@ -301,6 +318,8 @@ class _StudioTabState extends State<StudioTab> {
                     Expanded(
                       child: TextField(
                         controller: _shellCmd,
+                        minLines: 1,
+                        maxLines: 5,
                         style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
                         decoration: const InputDecoration(hintText: 'Enter bash command...'),
                         onSubmitted: (_) => _runShell(),
@@ -309,7 +328,7 @@ class _StudioTabState extends State<StudioTab> {
                     const SizedBox(width: 8),
                     FilledButton(
                       style: FilledButton.styleFrom(backgroundColor: AstraColors.emerald, foregroundColor: Colors.black, padding: const EdgeInsets.all(14)),
-                      onPressed: _busy ? null : () => _runShell(),
+                      onPressed: (_busy && _jobId != null) ? () async { if (_jobId != null) await widget.api.killJob(_jobId!); } : (_busy ? null : () => _runShell()),
                       child: const Icon(Icons.send_rounded, size: 18),
                     ),
                   ],
