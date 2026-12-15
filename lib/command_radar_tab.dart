@@ -14,7 +14,7 @@ class CommandRadarTab extends StatefulWidget {
 
 class _CommandRadarTabState extends State<CommandRadarTab> {
   Map<String, dynamic>? _radar;
-  List> _builds = [];
+  List<Map<String, dynamic>> _builds = [];
   String _latestApkUrl = 'https://github.com/arungrowth11-blip/astra-command-pro/releases/latest';
   bool _loading = true;
   String? _error;
@@ -62,7 +62,7 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
         _radar = radar; _error = null; _loading = false;
         if (bData != null) {
           _latestApkUrl = (bData['latest_apk_url'] ?? _latestApkUrl).toString();
-          _builds = ((bData['runs'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
+          _builds = ((bData['runs'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
         }
       });
     } catch (e) {
@@ -166,10 +166,10 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
     final scoreColor = score >= 90 ? AstraColors.emerald : (score >= 70 ? AstraColors.amber : AstraColors.rose);
     final mem = (r['mem'] as Map?)?.cast<String, dynamic>() ?? const {};
     final disk = (r['disk'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final alerts = ((r['alerts'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
-    final sysList = ((r['systemd'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
-    final dockList = ((r['docker'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
-    final daemList = ((r['daemons'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
+    final alerts = ((r['alerts'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    final sysList = ((r['systemd'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    final dockList = ((r['docker'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    final daemList = ((r['daemons'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
 
     return RefreshIndicator(
       color: AstraColors.emerald,

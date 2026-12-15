@@ -125,6 +125,7 @@ class AstraApi {
   Future<AstraAttachment> uploadFile(String path, String name) async {
     final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/upload'));
     req.headers.addAll(_hdrs(jsonBody: false));
+    req.headers.addAll(_hdrs(jsonBody: false));
     req.headers['X-Astra-Key'] = apiKey;
     req.files.add(await http.MultipartFile.fromPath('file', path, filename: name));
     final res = await req.send().timeout(const Duration(seconds: 60));
@@ -279,16 +280,69 @@ class AstraApi {
     final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs/$id/kill'), headers: _hdrs(jsonBody: false));
     return r.statusCode == 200;
   }
-  Stream<Map<String, dynamic>> streamChat(String message, {List<Map<String, dynamic>> history = const []}) async* {
+  Stream<Map<String, dynamic>> streamChat(
+    String message, {
+    List<Map<String, dynamic>> history = const [],
+    List<String> attachmentIds = const [],
+    String sessionId = 'default',
+    String model = 'astra-auto',
+  }) async* {
     final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
     req.headers.addAll(_hdrs());
-    req.body = jsonEncode({'message': message, 'history': history});
+    req.body = jsonEncode({
+      'message': message,
+      'history': history,
+      'attachment_ids': attachmentIds,
+      'session_id': sessionId,
+      'model': model,
+    });
     final resp = await http.Client().send(req);
+    if (resp.statusCode != 200) throw Exception('Stream HTTP ${resp.statusCode}');
     await for (final line in resp.stream.transform(utf8.decoder).transform(const LineSplitter())) {
       if (line.startsWith('data: ')) {
         yield jsonDecode(line.substring(6)) as Map<String, dynamic>;
       }
     }
+  }
+
+  Future<Map<String, dynamic>> fetchRadar() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v3/radar'), headers: _hdrs(jsonBody: false));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> serviceAction({
+    required String kind,
+    required String name,
+    required String action,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/v3/service/action'),
+      headers: _hdrs(),
+      body: jsonEncode({'kind': kind, 'name': name, 'action': action}),
+    );
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> startAutonomous(
+    String mode, {
+    String prompt = '',
+    String cwd = '/home/ubuntu/astra-command-pro',
+  }) async {
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/v3/autonomous/run'),
+      headers: _hdrs(),
+      body: jsonEncode({'mode': mode, 'prompt': prompt, 'cwd': cwd}),
+    );
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> fetchBuilds() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v3/builds'), headers: _hdrs(jsonBody: false));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
   }
 }  Stream> streamChat(String message, {List> history = const [], List<String> attachmentIds = const [], String sessionId = 'default', String model = 'astra-auto'}) async* {
     final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
