@@ -23,6 +23,12 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
   String _jLabel = '', _jStatus = '', _jOut = '';
   Timer? _poll, _refresh;
 
+  // Job progress tracking
+  int _jobProgress = 0;
+  String _jobStage = '';
+  String _jobLastLines = '';
+  DateTime? _jobHeartbeat;
+
   @override
   void initState() { super.initState(); _loadAll(); }
 
@@ -76,7 +82,15 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
 
   Future<void> _runAuto(String mode, {String prompt = ''}) async {
     _poll?.cancel();
-    setState(() { _jLabel = mode.toUpperCase(); _jStatus = 'starting'; _jOut = 'Dispatching $mode...'; });
+    setState(() { 
+      _jLabel = mode.toUpperCase(); 
+      _jStatus = 'starting'; 
+      _jOut = 'Dispatching $mode...'; 
+      _jobProgress = 0;
+      _jobStage = 'starting';
+      _jobLastLines = '';
+      _jobHeartbeat = null;
+    });
     try {
       final res = await widget.api.startAutonomous(mode, prompt: prompt);
       final id = (res['id'] ?? '').toString();
@@ -97,7 +111,19 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
       if (!mounted) return;
       final st = (d['status'] ?? 'running').toString();
       final out = (d['output'] ?? '').toString();
-      setState(() { _jStatus = st; if (out.isNotEmpty) _jOut = out; });
+      final progress = (d['progress_pct'] as num?)?.toInt() ?? 0;
+      final stage = (d['stage'] ?? '').toString();
+      final lastLines = (d['last_lines'] ?? '').toString();
+      final heartbeat = (d['heartbeat_ts'] as num?)?.toDouble();
+      
+      setState(() { 
+        _jStatus = st; 
+        if (out.isNotEmpty) _jOut = out; 
+        _jobProgress = progress;
+        _jobStage = stage;
+        _jobLastLines = lastLines;
+        _jobHeartbeat = heartbeat != null ? DateTime.fromMillisecondsSinceEpoch((heartbeat * 1000).round()) : null;
+      });
       if (st != 'running') { _poll?.cancel(); _loadAll(silent: true); }
     } catch (_) {}
   }
@@ -202,17 +228,68 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
           ]),
           if (_jStatus.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: AstraColors.bg, borderRadius: BorderRadius.circular(12), border: Border.all(color: AstraColors.border)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                AstraPill(label: '$_jLabel • $_jStatus', color: _jStatus == 'done' ? AstraColors.emerald : AstraColors.cyan),
-                const Spacer(),
-                if (_jStatus == 'running' && _jobId != null) _btn('Kill', AstraColors.rose, () async { await widget.api.killJob(_jobId!); _poll?.cancel(); if (mounted) setState(() => _jStatus = 'killed'); }),
-                const SizedBox(width: 6),
-                _btn('Full', AstraColors.textSecondary, () => _sheet('$_jLabel ($_jStatus)', _jOut)),
-              ]),
-              const SizedBox(height: 6),
-              ConstrainedBox(constraints: const BoxConstraints(maxHeight: 130), child: SingleChildScrollView(child: SelectableText(_jOut, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: AstraColors.textSecondary)))),
-            ])),
+            // Job Progress Card
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AstraColors.bg, borderRadius: BorderRadius.circular(12), border: Border.all(color: AstraColors.border)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('$_jLabel • $_jStatus', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                  if (_jobProgress > 0) ...[
+                    const SizedBox(width: 12),
+                    SizedBox(width: 80, child: Text('$_jobProgress%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AstraColors.emerald))),
+                  ],
+                ]),
+                const SizedBox(height: 8),
+                // Progress bar
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: _jobProgress > 0 ? _jobProgress / 100.0 : null,
+                    minHeight: 6,
+                    backgroundColor: AstraColors.surfaceAlt,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      _jStatus == 'done' ? AstraColors.emerald : 
+                      _jStatus == 'error' ? AstraColors.rose : AstraColors.cyan),
+                  ),
+                ),
+                if (_jobStage.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('Stage: $_jobStage', style: const TextStyle(fontSize: 11, color: AstraColors.textSecondary)),
+                ],
+                const SizedBox(height: 10),
+                Row(children: [
+                  if (_jStatus == 'running' && _jobId != null) 
+                    _btn('Kill', AstraColors.rose, () async { 
+                      await widget.api.killJob(_jobId!); 
+                      _poll?.cancel(); 
+                      if (mounted) setState(() => _jStatus = 'killed'); 
+                    }),
+                  const SizedBox(width: 6),
+                  _btn('Full Log', AstraColors.textSecondary, () => _sheet('$_jLabel ($_jStatus)', _jOut)),
+                  const Spacer(),
+                  if (_jobHeartbeat != null)
+                    Text('Updated: ${_formatTime(_jobHeartbeat!)}', style: const TextStyle(fontSize: 10, color: AstraColors.textMuted)),
+                ]),
+                if (_jobLastLines.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Divider(height: 1),
+                  const SizedBox(height: 4),
+                  Text('Live Output:', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AstraColors.textSecondary)),
+                  const SizedBox(height: 4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 120),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        _jobLastLines,
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 10.5, color: AstraColors.textSecondary),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ],
         ])),
         const SizedBox(height: 10),
@@ -244,6 +321,14 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
         ])),
       ]),
     );
+  }
+
+  String _formatTime(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt).inSeconds;
+    if (diff < 60) return '${diff}s ago';
+    if (diff < 3600) return '${diff ~/ 60}m ago';
+    return '${diff ~/ 3600}h ago';
   }
 
   Widget _bar(String l, String d, double p) {
@@ -279,6 +364,6 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
         _btn(act == 'active' ? 'Stop' : 'Start', act == 'active' ? AstraColors.rose : AstraColors.emerald, () => _svc(kind, name, act == 'active' ? 'stop' : 'start')),
         if (act == 'failed' && kind == 'systemd') _btn('Reset', AstraColors.textSecondary, () => _svc(kind, name, 'reset-failed')),
       ]),
-    ])));
+    ]))));
   }
 }

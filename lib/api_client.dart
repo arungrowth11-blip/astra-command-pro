@@ -301,6 +301,94 @@ class AstraApi {
     final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs/$id/kill'), headers: _hdrs(jsonBody: false));
     return r.statusCode == 200;
   }
+  /// Resilient SSE stream with auto-reconnect and Last-Event-ID support.
+  /// Emits events with 'delta', 'done', 'model', 'error', 'reconnecting' keys.
+  Stream<Map<String, dynamic>> streamChatResilient(
+    String message, {
+    List<Map<String, dynamic>> history = const [],
+    List<String> attachmentIds = const [],
+    String sessionId = 'default',
+    String model = 'astra-auto',
+    String? lastEventId,
+    int maxRetries = 5,
+  }) async* {
+    int attempt = 0;
+    String? eventId = lastEventId;
+    final backoffMs = [1000, 2000, 4000, 8000, 16000, 30000];
+
+    while (attempt <= maxRetries) {
+      final client = http.Client();
+      try {
+        final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
+        req.headers.addAll(_hdrs());
+        if (eventId != null && eventId.isNotEmpty) {
+          req.headers['Last-Event-ID'] = eventId;
+        }
+        req.body = jsonEncode({
+          'message': message,
+          'history': history,
+          'attachment_ids': attachmentIds,
+          'session_id': sessionId,
+          'model': model,
+          'resume_event_id': eventId,
+        });
+        final resp = await client.send(req).timeout(const Duration(seconds: 30));
+        
+        if (resp.statusCode == 429) {
+          final retryAfter = resp.headers['retry-after'];
+          final waitSec = retryAfter != null ? int.tryParse(retryAfter) ?? 5 : 5;
+          yield {'reconnecting': true, 'wait_seconds': waitSec, 'attempt': attempt + 1};
+          await Future.delayed(Duration(seconds: waitSec));
+          attempt++;
+          continue;
+        }
+        if (resp.statusCode != 200) {
+          throw Exception('Stream HTTP ${resp.statusCode}');
+        }
+
+        // Stream successfully connected - reset attempt counter on sustained connection
+        attempt = 0;
+        await for (final line in resp.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+          if (line.isEmpty) continue;
+          if (line.startsWith('data: ')) {
+            final data = line.substring(6);
+            try {
+              final evt = jsonDecode(data) as Map<String, dynamic>;
+              // Track event ID for resume
+              if (evt['event_id'] != null) {
+                eventId = '${evt['event_id']}';
+              }
+              yield evt;
+              if (evt['done'] == true) return;
+            } catch (_) {
+              // Ignore malformed SSE lines
+            }
+          } else if (line.startsWith('id:')) {
+            // Server-sent event ID for resume
+            eventId = line.substring(3).trim();
+          }
+        }
+        // Stream ended without 'done' - treat as disconnect
+        yield {'reconnecting': true, 'reason': 'stream_ended', 'attempt': attempt + 1};
+      } on TimeoutException {
+        yield {'reconnecting': true, 'reason': 'timeout', 'attempt': attempt + 1};
+      } catch (e) {
+        yield {'reconnecting': true, 'reason': '$e', 'attempt': attempt + 1};
+      } finally {
+        client.close();
+      }
+
+      if (attempt > maxRetries) {
+        yield {'error': 'Max retries exceeded', 'last_event_id': eventId};
+        return;
+      }
+      final waitMs = attempt < backoffMs.length ? backoffMs[attempt] : backoffMs.last;
+      await Future.delayed(Duration(milliseconds: waitMs));
+      attempt++;
+    }
+  }
+
+  /// Legacy streamChat kept for compatibility - delegates to resilient version
   Stream<Map<String, dynamic>> streamChat(
     String message, {
     List<Map<String, dynamic>> history = const [],
@@ -308,13 +396,14 @@ class AstraApi {
     String sessionId = 'default',
     String model = 'astra-auto',
   }) async* {
-    final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
-    req.headers.addAll(_hdrs());
-    req.body = jsonEncode({'message': message, 'history': history, 'attachment_ids': attachmentIds, 'session_id': sessionId, 'model': model});
-    final resp = await http.Client().send(req);
-    if (resp.statusCode != 200) throw Exception('Stream HTTP ${resp.statusCode}');
-    await for (final line in resp.stream.transform(utf8.decoder).transform(const LineSplitter())) {
-      if (line.startsWith('data: ')) yield jsonDecode(line.substring(6)) as Map<String, dynamic>;
+    await for (final evt in streamChatResilient(
+      message,
+      history: history,
+      attachmentIds: attachmentIds,
+      sessionId: sessionId,
+      model: model,
+    )) {
+      yield evt;
     }
   }
   Future<Map<String, dynamic>> fetchRadar() async {

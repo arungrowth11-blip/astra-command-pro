@@ -39,11 +39,20 @@ class _MissionTabState extends State<MissionTab> {
   bool _sending = false;
   bool _uploading = false;
   bool _listening = false;
+  String? _lastEventId; // For SSE resume
 
   @override
   void initState() {
     super.initState();
     _initData();
+  }
+
+  @override
+  void dispose() {
+    _speech.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _initData() async {
@@ -208,8 +217,19 @@ class _MissionTabState extends State<MissionTab> {
       try {
         final sb = StringBuffer();
         String mdl = 'v3-stream';
-        await for (final ev in widget.api.streamChat(prompt, history: hist, attachmentIds: attIds, sessionId: _sessionId, model: _model)) {
+        await for (final ev in widget.api.streamChatResilient(prompt, history: hist, attachmentIds: attIds, sessionId: _sessionId, model: _model, lastEventId: _lastEventId)) {
+          // Handle reconnection events
+          if (ev['reconnecting'] == true) {
+            if (mounted) {
+              _snack('Reconnecting... (attempt ${ev['attempt']})', AstraColors.amber);
+            }
+            continue;
+          }
+          if (ev['error'] != null) {
+            throw Exception('Stream error: ${ev['error']}');
+          }
           if (ev['model'] != null && '${ev['model']}'.isNotEmpty) mdl = '${ev['model']}';
+          if (ev['event_id'] != null) _lastEventId = '${ev['event_id']}';
           final d = ev['delta'];
           if (d != null && '$d'.isNotEmpty) {
             streamed = true; sb.write('$d');
@@ -269,6 +289,7 @@ class _MissionTabState extends State<MissionTab> {
                       setState(() {
                         _sessionId = 's_${DateTime.now().millisecondsSinceEpoch}';
                         _messages = [];
+                        _lastEventId = null;
                       });
                     },
                     icon: const Icon(Icons.add_rounded, size: 18),
@@ -303,6 +324,7 @@ class _MissionTabState extends State<MissionTab> {
                               setState(() {
                                 _sessionId = 'default';
                                 _messages = [];
+                                _lastEventId = null;
                               });
                             }
                           },
@@ -314,6 +336,7 @@ class _MissionTabState extends State<MissionTab> {
                           setState(() {
                             _sessionId = s.id;
                             _messages = h;
+                            _lastEventId = null;
                           });
                           _jumpBottom();
                         },
@@ -662,6 +685,7 @@ class _MissionTabState extends State<MissionTab> {
                 onPressed: () => setState(() {
                   _sessionId = 's_${DateTime.now().millisecondsSinceEpoch}';
                   _messages = [];
+                  _lastEventId = null;
                 }),
                 icon: const Icon(Icons.add_comment_outlined, size: 19, color: AstraColors.textSecondary),
               ),
