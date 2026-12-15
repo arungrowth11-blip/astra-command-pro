@@ -150,7 +150,7 @@ class _AstraShellState extends State<AstraShell> {
             const SizedBox(width: 10),
             const Text('ASTRA', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.6, fontSize: 16)),
             const SizedBox(width: 6),
-            const AstraPill(label: 'PRO v3.1'),
+            const AstraPill(label: 'PRO v3.2'),
           ],
         ),
         actions: [

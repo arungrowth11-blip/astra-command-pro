@@ -92,6 +92,18 @@ class AstraApi {
     baseUrl = p.getString('astra_url') ?? baseUrl;
     apiKey = p.getString('astra_key') ?? apiKey;
     v3Token = p.getString(kPrefV3Token) ?? v3Token;
+    if (baseUrl.trim().isEmpty || baseUrl.contains('://100.') || baseUrl.contains(':8100')) {
+      baseUrl = 'https://crypto-bot.tailceafbc.ts.net';
+      await p.setString('astra_url', baseUrl);
+    }
+    if (apiKey.trim().isEmpty) {
+      apiKey = 'astra-local-key';
+      await p.setString('astra_key', apiKey);
+    }
+    if (v3Token.trim().length < 32) {
+      v3Token = 'e2621850a123fde9dc2d35813e0a3d2ee352b28e15c09e9ca00905028e5b7ba7';
+      await p.setString(kPrefV3Token, v3Token);
+    }
   }
 
   Future<void> saveConfig(String url, String key) async {
@@ -104,8 +116,12 @@ class AstraApi {
 
   Future<bool> checkHealth() async {
     try {
-      final r = await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 6));
-      return r.statusCode == 200;
+      final r = await http.get(Uri.parse('$baseUrl/api/v3/health'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+      if (r.statusCode == 200) return true;
+    } catch (_) {}
+    try {
+      final r2 = await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 8));
+      return r2.statusCode == 200;
     } catch (_) {
       return false;
     }
@@ -258,7 +274,13 @@ class AstraApi {
     v3Token = tok.trim();
     await p.setString(kPrefV3Token, v3Token);
   }
+
   Map<String, String> _hdrs({bool jsonBody = true}) {
+    if (baseUrl.trim().isEmpty || baseUrl.contains('://100.')) {
+      baseUrl = 'https://crypto-bot.tailceafbc.ts.net';
+    }
+    if (apiKey.trim().isEmpty) apiKey = 'astra-local-key';
+    if (v3Token.trim().isEmpty) v3Token = 'e2621850a123fde9dc2d35813e0a3d2ee352b28e15c09e9ca00905028e5b7ba7';
     final m = <String, String>{'X-API-Key': apiKey, 'X-Astra-Key': apiKey};
     if (jsonBody) m['Content-Type'] = 'application/json';
     if (v3Token.isNotEmpty) {
