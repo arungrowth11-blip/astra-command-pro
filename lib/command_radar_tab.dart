@@ -290,6 +290,7 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
                 ],
               ],
             ),
+            ),
           ],
         ])),
         const SizedBox(height: 10),
