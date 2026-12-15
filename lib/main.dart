@@ -1,3 +1,4 @@
+import 'quota_control_panel.dart';
 import 'command_radar_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -150,10 +151,15 @@ class _AstraShellState extends State<AstraShell> {
             const SizedBox(width: 10),
             const Text('ASTRA', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.6, fontSize: 16)),
             const SizedBox(width: 6),
-            const AstraPill(label: 'PRO v3.3'),
+            const AstraPill(label: 'PRO v4.0'),
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'AI Quota & Sources',
+            onPressed: () => showQuotaSheet(context, _api, (u) { _openChromeTab(u); }),
+            icon: const Icon(Icons.donut_large_rounded, color: AstraColors.amber),
+          ),
           IconButton(
             tooltip: 'Open VS Code (Chrome Tab)',
             onPressed: () => _openChromeTab(),
@@ -184,10 +190,10 @@ class _AstraShellState extends State<AstraShell> {
           selectedIndex: _tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
           destinations: const [
-            NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded, color: AstraColors.emerald), label: 'Mission'),
-            NavigationDestination(icon: Icon(Icons.terminal_outlined), selectedIcon: Icon(Icons.terminal_rounded, color: AstraColors.emerald), label: 'Studio'),
-            NavigationDestination(icon: Icon(Icons.web_asset_outlined), selectedIcon: Icon(Icons.web_asset_rounded, color: AstraColors.emerald), label: 'IDE & Web'),
-            NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart_rounded, color: AstraColors.emerald), label: 'Command'),
+            NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded, color: AstraColors.emerald), label: 'AI Chat'),
+            NavigationDestination(icon: Icon(Icons.terminal_outlined), selectedIcon: Icon(Icons.terminal_rounded, color: AstraColors.emerald), label: 'Tools'),
+            NavigationDestination(icon: Icon(Icons.web_asset_outlined), selectedIcon: Icon(Icons.web_asset_rounded, color: AstraColors.emerald), label: 'Web & IDE'),
+            NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart_rounded, color: AstraColors.emerald), label: 'Control'),
           ],
         ),
       ),

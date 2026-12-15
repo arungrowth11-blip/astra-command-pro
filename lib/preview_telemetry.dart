@@ -84,6 +84,24 @@ class _PreviewTabState extends State<PreviewTab> {
           ),
         ),
         Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(side: BorderSide(color: AstraColors.emerald.withAlpha(140)), padding: const EdgeInsets.symmetric(vertical: 11), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              onPressed: () => widget.onOpenIde('http://100.71.59.44:8082'),
+              icon: const Icon(Icons.hub_rounded, size: 16, color: AstraColors.emerald),
+              label: const Text('FCC AI Hub', style: TextStyle(color: AstraColors.emerald, fontWeight: FontWeight.w700, fontSize: 12)),
+            )),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(side: BorderSide(color: AstraColors.amber.withAlpha(140)), padding: const EdgeInsets.symmetric(vertical: 11), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              onPressed: () => widget.onOpenIde('https://app.infinall.ai'),
+              icon: const Icon(Icons.auto_awesome_rounded, size: 16, color: AstraColors.amber),
+              label: const Text('Infinall AI', style: TextStyle(color: AstraColors.amber, fontWeight: FontWeight.w700, fontSize: 12)),
+            )),
+          ]),
+        ),
+        Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(
             children: [

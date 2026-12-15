@@ -37,6 +37,7 @@ class _MissionTabState extends State<MissionTab> {
   final List<AstraAttachment> _pending = [];
 
   bool _sending = false;
+  bool _autoSafeRun = true;
   bool _uploading = false;
   bool _listening = false;
   String? _lastEventId; // For SSE resume
@@ -252,6 +253,8 @@ class _MissionTabState extends State<MissionTab> {
       } else if (mounted && added && _messages.isNotEmpty && _messages.last.role == 'assistant') {
         setState(() => _messages[_messages.length - 1] = AstraMessage(role: 'assistant', content: '${res['reply'] ?? ''}', model: '${res['model'] ?? _model}'));
       }
+      final finalReply = '${res['reply'] ?? ''}';
+      if (finalReply.trim().isNotEmpty) { _maybeAutoSafeRun(finalReply); }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -263,6 +266,29 @@ class _MissionTabState extends State<MissionTab> {
         _jumpBottom();
       }
     }
+  }
+
+  Future<void> _maybeAutoSafeRun(String reply) async {
+    if (!_autoSafeRun || !mounted) return;
+    final segs = _splitBlocks(reply);
+    String? cmd;
+    for (final seg in segs) {
+      final okLang = seg.lang.isEmpty || ['bash', 'sh', 'shell', 'zsh'].contains(seg.lang.toLowerCase());
+      if (seg.isCode && okLang && seg.text.trim().isNotEmpty) { cmd = seg.text.trim(); break; }
+    }
+    if (cmd == null) return;
+    try {
+      final r = await widget.api.safeExec(cmd);
+      if (!mounted) return;
+      final idx = _messages.lastIndexWhere((m) => m.role == 'assistant' && m.content == reply);
+      if (idx < 0) return;
+      final cur = _messages[idx];
+      final extra = r['allowed'] == true
+          ? '\n\n⚡ **Auto-Run Output (EXIT ${r['exit_code']})**\n```output\n${r['output'] ?? ''}\n```'
+          : '\n\n🛡️ *Auto-Run Safety Lock: ${r['reason'] ?? 'Tap Run to confirm'}*';
+      setState(() => _messages[idx] = AstraMessage(role: cur.role, content: '${cur.content}$extra', model: cur.model, latencyMs: cur.latencyMs));
+      _jumpBottom();
+    } catch (_) {}
   }
 
   Future<void> _openSessions() async {
@@ -454,6 +480,21 @@ class _MissionTabState extends State<MissionTab> {
     if (last < text.length) {
       final tail = text.substring(last).trim();
       if (tail.isNotEmpty) out.add(_MsgSegment(isCode: false, text: tail));
+    }
+    if (out.every((e) => !e.isCode)) {
+      final inl = RegExp(r'`([^`\n]{4,240})`');
+      final cmdRx = RegExp(r'^(free|df|uptime|systemctl|journalctl|ps|ss|du|ls|git|docker|tailscale|cat|curl|top|bash|python3?|sudo|pkill|kill|rm|cp|mv)\b');
+      final matches = inl.allMatches(text).where((m) => cmdRx.hasMatch((m.group(1) ?? '').trim())).toList();
+      if (matches.isNotEmpty) {
+        out.clear();
+        int p2 = 0;
+        for (final m in matches) {
+          if (m.start > p2) { final pre = text.substring(p2, m.start).trim(); if (pre.isNotEmpty) out.add(_MsgSegment(isCode: false, text: pre)); }
+          out.add(_MsgSegment(isCode: true, lang: 'bash', text: (m.group(1) ?? '').trim()));
+          p2 = m.end;
+        }
+        if (p2 < text.length) { final tl = text.substring(p2).trim(); if (tl.isNotEmpty) out.add(_MsgSegment(isCode: false, text: tl)); }
+      }
     }
     if (out.isEmpty) out.add(_MsgSegment(isCode: false, text: text));
     return out;
@@ -675,6 +716,24 @@ class _MissionTabState extends State<MissionTab> {
                     Text(_model, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AstraColors.emerald)),
                     const SizedBox(width: 4),
                     const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: AstraColors.emerald),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () => setState(() => _autoSafeRun = !_autoSafeRun),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _autoSafeRun ? const Color(0x1806B6D4) : AstraColors.surfaceAlt,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: _autoSafeRun ? AstraColors.cyan : AstraColors.border),
+                  ),
+                  child: Row(children: [
+                    Icon(Icons.bolt_rounded, size: 13, color: _autoSafeRun ? AstraColors.cyan : AstraColors.textMuted),
+                    const SizedBox(width: 3),
+                    Text(_autoSafeRun ? 'Auto' : 'Manual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _autoSafeRun ? AstraColors.cyan : AstraColors.textMuted)),
                   ]),
                 ),
               ),
