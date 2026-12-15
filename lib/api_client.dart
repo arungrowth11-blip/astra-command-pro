@@ -81,10 +81,7 @@ class AstraApi {
   String apiKey = kDefaultApiKey;
   String v3Token = "";
 
-  Map<String, String> get headers => {
-        'Content-Type': 'application/json',
-        'X-Astra-Key': apiKey,
-      };
+  Map<String, String> get headers => _hdrs();
 
   String get hostOnly => Uri.tryParse(baseUrl)?.host.isNotEmpty == true ? Uri.parse(baseUrl).host : '100.71.59.44';
 
