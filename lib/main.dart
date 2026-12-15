@@ -1,3 +1,4 @@
+import 'command_radar_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api_client.dart';
@@ -149,7 +150,7 @@ class _AstraShellState extends State<AstraShell> {
             const SizedBox(width: 10),
             const Text('ASTRA', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.6, fontSize: 16)),
             const SizedBox(width: 6),
-            const AstraPill(label: 'PRO v3'),
+            const AstraPill(label: 'PRO v3.1'),
           ],
         ),
         actions: [
@@ -168,7 +169,7 @@ class _AstraShellState extends State<AstraShell> {
           MissionTab(api: _api, onOpenIde: _openChromeTab),
           StudioTab(api: _api, onOpenIde: _openChromeTab),
           PreviewTab(api: _api, onOpenIde: _openChromeTab),
-          TelemetryTab(api: _api),
+          CommandRadarTab(api: _api, onOpenUrl: _openChromeTab),
         ],
       ),
       bottomNavigationBar: Container(

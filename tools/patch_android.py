@@ -51,3 +51,18 @@ else:
     if g.exists():
         g.write_text(g.read_text().replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 24"))
         print("PATCHED_GRADLE_GROOVY_OK")
+
+# === ASTRA_V31_MEDIA_PERMS ===
+def _ensure_v31_perms():
+    from pathlib import Path as _P
+    xf = _P("android/app/src/main/AndroidManifest.xml")
+    if not xf.exists(): return
+    xml = xf.read_text()
+    perms = ['<uses-permission android:name="android.permission.CAMERA"/>', '<uses-permission android:name="android.permission.RECORD_AUDIO"/>', '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>', '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>', '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>', '<uses-feature android:name="android.hardware.camera" android:required="false"/>']
+    ins = [p for p in perms if p.split('android:name="')[1].split('"')[0] not in xml]
+    if ins and "<application" in xml: xml = xml.replace("<application", "    " + "\n    ".join(ins) + "\n    <application", 1)
+    if "IMAGE_CAPTURE" not in xml:
+        qb = '<intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent><intent><action android:name="android.intent.action.GET_CONTENT" /><data android:mimeType="*/*" /></intent>'
+        xml = xml.replace("</queries>", qb + "</queries>", 1) if "</queries>" in xml else xml.replace("</manifest>", f"<queries>{qb}</queries></manifest>", 1)
+    xf.write_text(xml)
+_ensure_v31_perms()

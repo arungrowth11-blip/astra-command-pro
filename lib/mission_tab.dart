@@ -87,7 +87,7 @@ class _MissionTabState extends State<MissionTab> {
 
   Future<void> _pickImage(ImageSource src) async {
     try {
-      final x = await _imgPicker.pickImage(source: src, imageQuality: 85);
+      final x = await _imgPicker.pickImage(source: src, imageQuality: 85, maxWidth: 1600, maxHeight: 1600);
       if (x != null) await _uploadPath(x.path, x.name);
     } catch (e) {
       _snack('Image picker error: $e', AstraColors.rose);
@@ -199,40 +199,39 @@ class _MissionTabState extends State<MissionTab> {
     _jumpBottom();
 
     try {
+      final prompt = text.isEmpty ? 'Analyze attached file(s)' : text;
+      final attIds = atts.map((a) => a.id).toList();
+      final prev = _messages.length > 1 ? _messages.sublist(0, _messages.length - 1) : <AstraMessage>[];
+      final hist = (prev.length > 10 ? prev.sublist(prev.length - 10) : prev).map((m) => {'role': m.role, 'content': m.content}).toList();
       Map<String, dynamic> res = {};
-      bool streamed = false;
+      bool streamed = false, added = false;
       try {
-        final hist = _messages.take(10).map((m) => {'role': m.role, 'content': m.content}).toList();
         final sb = StringBuffer();
-        await for (final ev in widget.api.streamChat(text, history: hist)) {
+        String mdl = 'v3-stream';
+        await for (final ev in widget.api.streamChat(prompt, history: hist, attachmentIds: attIds, sessionId: _sessionId, model: _model)) {
+          if (ev['model'] != null && '${ev['model']}'.isNotEmpty) mdl = '${ev['model']}';
           final d = ev['delta'];
           if (d != null && '$d'.isNotEmpty) {
-            streamed = true;
-            sb.write('$d');
-            if (mounted && _messages.isNotEmpty && _messages.last.role == 'assistant') {
-              setState(() { _messages[_messages.length - 1] = AstraMessage(role: 'assistant', content: sb.toString(), model: '${ev['model'] ?? 'v3-stream'}'); });
-            }
+            streamed = true; sb.write('$d');
+            if (mounted) setState(() {
+              final msg = AstraMessage(role: 'assistant', content: sb.toString(), model: mdl);
+              if (!added) { _messages.add(msg); added = true; } else { _messages[_messages.length - 1] = msg; }
+            });
           }
-          if (ev['done'] == true) res = {'reply': sb.toString(), 'model': '${ev['model'] ?? 'v3-stream'}'};
+          if (ev['done'] == true) res = {'reply': sb.toString(), 'model': mdl};
         }
+        if (streamed && ('${res['reply'] ?? ''}').trim().isEmpty) res = {'reply': sb.toString(), 'model': mdl};
       } catch (_) { streamed = false; }
       if (!streamed || ('${res['reply'] ?? ''}').trim().isEmpty) {
-        res = await widget.api.sendChat(
-          message: text,
-          sessionId: _sessionId,
-          model: _model,
-          attachmentIds: atts.map((a) => a.id).toList(),
-        );
+        res = await widget.api.sendChat(message: prompt, sessionId: _sessionId, model: _model, attachmentIds: attIds);
+        if (!mounted) return;
+        setState(() {
+          final msg = AstraMessage(role: 'assistant', content: '${res['reply'] ?? ''}', model: '${res['model'] ?? _model}', latencyMs: int.tryParse('${res['latency_ms'] ?? 0}') ?? 0);
+          if (added && _messages.isNotEmpty && _messages.last.role == 'assistant') _messages[_messages.length - 1] = msg; else _messages.add(msg);
+        });
+      } else if (mounted && added && _messages.isNotEmpty && _messages.last.role == 'assistant') {
+        setState(() => _messages[_messages.length - 1] = AstraMessage(role: 'assistant', content: '${res['reply'] ?? ''}', model: '${res['model'] ?? _model}'));
       }
-      if (!mounted) return;
-      setState(() {
-        _messages.add(AstraMessage(
-          role: 'assistant',
-          content: '${res['reply'] ?? ''}',
-          model: '${res['model'] ?? _model}',
-          latencyMs: int.tryParse('${res['latency_ms'] ?? 0}') ?? 0,
-        ));
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -731,7 +730,7 @@ class _MissionTabState extends State<MissionTab> {
                         padding: const EdgeInsets.only(right: 8),
                         child: InputChip(
                           avatar: Icon(_kindIcon(a.kind), size: 15, color: AstraColors.cyan),
-                          label: Text(a.filename, style: const TextStyle(fontSize: 11)),
+                          label: Text(a.filename, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
                           backgroundColor: AstraColors.surfaceAlt,
                           onDeleted: () => setState(() => _pending.remove(a)),
                         ),
