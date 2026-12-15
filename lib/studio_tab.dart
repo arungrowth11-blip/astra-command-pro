@@ -99,7 +99,7 @@ class _StudioTabState extends State<StudioTab> {
     final c = (cmd ?? _shellCmd.text).trim();
     if (c.isEmpty) return;
     _shellCmd.clear();
-    _hist.remove(c); _hist.insert(0, c); if (_hist.length > 6) _hist.removeLast();
+    if (c.length <= 140) { _hist.remove(c); _hist.insert(0, c); if (_hist.length > 5) _hist.removeLast(); }
     setState(() {
       _busy = true;
       _output = '\$ $c\nRunning...';
@@ -300,17 +300,24 @@ class _StudioTabState extends State<StudioTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Direct VPS Shell', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                Row(children: [
+                  const Expanded(child: Text('Direct VPS Shell', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+                  if (_hist.isNotEmpty) TextButton(onPressed: () => setState(() => _hist.clear()), child: const Text('Clear', style: TextStyle(fontSize: 11, color: AstraColors.textMuted))),
+                ]),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final q in [..._hist, 'git status -s', 'docker ps', 'free -h', 'df -h /'].toSet().take(8))
+                    for (final q in [..._hist, 'git status -s', 'docker ps', 'free -h', 'df -h /'].toSet().take(6))
                       ActionChip(
-                        label: Text(q, style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                        label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 210), child: Text(q, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 11))),
                         backgroundColor: AstraColors.surfaceAlt,
-                        onPressed: _busy ? null : () => _runShell(q),
+                        onPressed: _busy ? null : () {
+                          _shellCmd.text = q;
+                          _shellCmd.selection = TextSelection.collapsed(offset: q.length);
+                          _snack('Loaded into box — tap Run to execute', AstraColors.cyan);
+                        },
                       ),
                   ],
                 ),
