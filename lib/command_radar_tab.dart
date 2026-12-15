@@ -364,6 +364,6 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
         _btn(act == 'active' ? 'Stop' : 'Start', act == 'active' ? AstraColors.rose : AstraColors.emerald, () => _svc(kind, name, act == 'active' ? 'stop' : 'start')),
         if (act == 'failed' && kind == 'systemd') _btn('Reset', AstraColors.textSecondary, () => _svc(kind, name, 'reset-failed')),
       ]),
-    ]))));
+    ])));
   }
 }
