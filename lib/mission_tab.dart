@@ -751,6 +751,41 @@ class _MissionTabState extends State<MissionTab> {
             ],
           ),
         ),
+        Container(
+          height: 38,
+          width: double.infinity,
+          decoration: const BoxDecoration(color: AstraColors.surface, border: Border(bottom: BorderSide(color: AstraColors.border))),
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            children: [
+              for (final b in [
+                ('v5 Jobs', AstraColors.emerald, '/jobs', true),
+                ('Diff', AstraColors.cyan, 'diff dikhao', true),
+                ('Apply', AstraColors.emerald, 'apply kar do', true),
+                ('Plan', AstraColors.amber, '/plan ', false),
+                ('Build', AstraColors.amber, '/build ', false),
+                ('X-Ray', AstraColors.cyan, '/repomap ', false),
+                ('Memory', AstraColors.emerald, '/remember ', false),
+                ('v5 Help', AstraColors.textSecondary, '/v5help', true),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: InkWell(
+                    onTap: () {
+                      if (b.$4) { _send(b.$3); } else { _input.text = b.$3; _input.selection = TextSelection.collapsed(offset: b.$3.length); }
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(color: AstraColors.surfaceAlt, borderRadius: BorderRadius.circular(8), border: Border.all(color: b.$2.withAlpha(110))),
+                      child: Text(b.$1, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: b.$2)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
         Expanded(
           child: _messages.isEmpty
               ? ListView(
@@ -759,9 +794,9 @@ class _MissionTabState extends State<MissionTab> {
                     const SizedBox(height: 18),
                     const Icon(Icons.bolt_rounded, size: 42, color: AstraColors.emerald),
                     const SizedBox(height: 10),
-                    const Text('Astra Mission Control', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                    const Text('Astra Mission Control v5.0', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 6),
-                    const Text('Attach Word, PDF, Excel, Code or Screenshots — or command your VPS directly.',
+                    const Text('v5.0: Sandbox Builder, Canary Deploy, AST X-Ray, Memory & FreeLLMAPI Router.',
                         textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AstraColors.textSecondary)),
                     const SizedBox(height: 22),
                     Wrap(
@@ -771,6 +806,9 @@ class _MissionTabState extends State<MissionTab> {
                       children: [
                         _starterChip('Check VPS RAM & Disk commands', 'Give me a single bash command to check VPS RAM, disk, and crypto-bot-v2 status.'),
                         _starterChip('Crypto Bot Health Plan', 'Summarize the key risk checks I should verify on crypto-bot-v2 before scaling capital.'),
+                        _starterChip('v5.0 Command Guide', '/v5help'),
+                        _starterChip('Sandbox Build Jobs', '/jobs'),
+                        _starterChip('AST X-Ray (ManusBot)', '/repomap ManusBot'),
                         _starterChip('Attach & Analyze Doc', null, isAttach: true),
                       ],
                     ),

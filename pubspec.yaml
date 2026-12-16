@@ -1,7 +1,7 @@
 name: astra_command_pro
-description: Astra Command Pro v2.0 - Flagship AI Engineering & Trading Cockpit
+description: Astra Command Pro v5.0 - Flagship AI Engineering & Trading Cockpit
 publish_to: 'none'
-version: 4.0.0+40
+version: 5.0.0+50
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

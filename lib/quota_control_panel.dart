@@ -109,6 +109,13 @@ class _AstraQuotaPanelState extends State<AstraQuotaPanel> {
             if (widget.onOpenUrl != null)
               TextButton(onPressed: () => widget.onOpenUrl!('${fcc['admin_url'] ?? 'http://100.71.59.44:8082'}'), child: const Text('Open GUI')),
           ]),
+          Row(children: [
+            const Icon(Icons.auto_awesome_rounded, size: 16, color: AstraColors.emerald),
+            const SizedBox(width: 6),
+            const Expanded(child: Text('FreeLLMAPI Router (87 Providers)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
+            if (widget.onOpenUrl != null)
+              TextButton(onPressed: () => widget.onOpenUrl!('http://100.71.59.44:4010'), child: const Text('Open Hub')),
+          ]),
         ],
       ]),
     );
