@@ -424,22 +424,22 @@ class AstraApi {
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-  Future> fetchQuota() async {
+  Future<Map<String, dynamic>> fetchQuota() async {
     final r = await http.get(Uri.parse('$baseUrl/api/v4/quota'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-  Future> resetQuota() async {
+  Future<Map<String, dynamic>> resetQuota() async {
     final r = await http.post(Uri.parse('$baseUrl/api/v4/quota/reset'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-  Future> safeExec(String cmd) async {
+  Future<Map<String, dynamic>> safeExec(String cmd) async {
     final r = await http.post(Uri.parse('$baseUrl/api/v4/safe-exec'), headers: _hdrs(), body: jsonEncode({'cmd': cmd})).timeout(const Duration(seconds: 18));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-  Future> fccAction(String action) async {
+  Future<Map<String, dynamic>> fccAction(String action) async {
     final r = await http.post(Uri.parse('$baseUrl/api/v4/fcc/action'), headers: _hdrs(), body: jsonEncode({'action': action})).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
