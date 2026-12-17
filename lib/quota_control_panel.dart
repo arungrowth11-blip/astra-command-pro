@@ -227,11 +227,19 @@ class _AstraQuickControlPanelState extends State<AstraQuickControlPanel> {
 
 void showQuotaSheet(BuildContext context, AstraApi api, void Function(String url)? onOpenUrl) {
   showModalBottomSheet(
-    context: context, isScrollControlled: true, backgroundColor: AstraColors.bg,
+    context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: AstraColors.bg,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-      child: SingleChildScrollView(child: AstraQuotaPanel(api: api, onOpenUrl: onOpenUrl)),
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 42, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4))),
+            Flexible(child: SingleChildScrollView(child: AstraQuotaPanel(api: api, onOpenUrl: onOpenUrl))),
+          ]),
+        ),
+      ),
     ),
   );
 }
