@@ -56,7 +56,7 @@ class _AstraQuotaPanelState extends State<AstraQuotaPanel> {
     final provs = ((d?['providers'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
     final fcc = (d?['fcc'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
     final v5r = (d?['v5_router'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
-    final v5Roles = ((v5r['roles'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
+    final v5Roles = ((v5r['roles'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
     return AstraCard(
       borderColor: AstraColors.amber.withAlpha(100),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -132,7 +132,7 @@ class _AstraQuotaPanelState extends State<AstraQuotaPanel> {
               final cnt = r['total'] ?? 0;
               final sp = ((r['success_pct'] as num?) ?? 0).toStringAsFixed(0);
               final ms = ((r['avg_ms'] as num?) ?? 0).toInt();
-              return AstraPill(label: '$role: $cnt • $sp% • ${ms}ms', color: AstraColors.cyan);
+              return AstraPill(label: '$role: $cnt | $sp% | ${ms}ms', color: AstraColors.cyan);
             }).toList()),
           ],
         ],

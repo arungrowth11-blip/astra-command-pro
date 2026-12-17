@@ -444,29 +444,29 @@ class AstraApi {
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-  Future> fetchV5Jobs({int limit = 10}) async {
+  Future<Map<String, dynamic>> fetchV5Jobs({int limit = 10}) async {
     final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs?limit=$limit'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
-  Future> fetchV5Diff(String id) async {
+  Future<Map<String, dynamic>> fetchV5Diff(String id) async {
     final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs/$id/diff'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
-  Future> applyV5Job(String id) async {
+  Future<Map<String, dynamic>> applyV5Job(String id) async {
     final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/apply'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
-  Future> discardV5Job(String id) async {
+  Future<Map<String, dynamic>> discardV5Job(String id) async {
     final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/discard'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
-  Future> fetchV5Sentinel() async {
+  Future<Map<String, dynamic>> fetchV5Sentinel() async {
     final r = await http.get(Uri.parse('$baseUrl/api/v5/sentinel'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
 }
