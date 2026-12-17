@@ -55,6 +55,8 @@ class _AstraQuotaPanelState extends State<AstraQuotaPanel> {
     final d = _data;
     final provs = ((d?['providers'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
     final fcc = (d?['fcc'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+    final v5r = (d?['v5_router'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+    final v5Roles = ((v5r['roles'] as List?) ?? const []).whereType().map((e) => e.cast<String, dynamic>()).toList();
     return AstraCard(
       borderColor: AstraColors.amber.withAlpha(100),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -116,6 +118,23 @@ class _AstraQuotaPanelState extends State<AstraQuotaPanel> {
             if (widget.onOpenUrl != null)
               TextButton(onPressed: () => widget.onOpenUrl!('http://100.71.59.44:4010'), child: const Text('Open Hub')),
           ]),
+          if (v5Roles.isNotEmpty) ...[
+            const Divider(height: 16),
+            Row(children: [
+              const Icon(Icons.alt_route_rounded, size: 16, color: AstraColors.cyan),
+              const SizedBox(width: 6),
+              Expanded(child: Text('v5 Role Router (${v5r['total_calls'] ?? 0} calls)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800))),
+              AstraPill(label: v5r['freellmapi_ready'] == true ? 'HUB READY' : 'DIRECT', color: v5r['freellmapi_ready'] == true ? AstraColors.emerald : AstraColors.amber),
+            ]),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: v5Roles.map((r) {
+              final role = '${r['role'] ?? ''}';
+              final cnt = r['total'] ?? 0;
+              final sp = ((r['success_pct'] as num?) ?? 0).toStringAsFixed(0);
+              final ms = ((r['avg_ms'] as num?) ?? 0).toInt();
+              return AstraPill(label: '$role: $cnt • $sp% • ${ms}ms', color: AstraColors.cyan);
+            }).toList()),
+          ],
         ],
       ]),
     );

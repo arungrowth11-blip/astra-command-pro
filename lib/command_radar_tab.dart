@@ -1,4 +1,5 @@
 import 'quota_control_panel.dart';
+import 'v5_jobs_panel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -176,6 +177,8 @@ class _CommandRadarTabState extends State<CommandRadarTab> {
           const SizedBox(height: 10),
         ],
         AstraQuotaPanel(api: widget.api, onOpenUrl: (u) { widget.onOpenUrl(u); }),
+        const SizedBox(height: 12),
+        AstraV5JobsPanel(api: widget.api),
         const SizedBox(height: 12),
         AstraQuickControlPanel(api: widget.api),
         const SizedBox(height: 12),

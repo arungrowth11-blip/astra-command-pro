@@ -444,4 +444,29 @@ class AstraApi {
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
+  Future> fetchV5Jobs({int limit = 10}) async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs?limit=$limit'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+  Future> fetchV5Diff(String id) async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs/$id/diff'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+  Future> applyV5Job(String id) async {
+    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/apply'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+  Future> discardV5Job(String id) async {
+    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/discard'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+  Future> fetchV5Sentinel() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v5/sentinel'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
 }
