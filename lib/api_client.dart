@@ -469,4 +469,28 @@ class AstraApi {
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
+  Future<Map<String, dynamic>> fetchV5Repos() async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v5/repos'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+  }
+  Future<Map<String, dynamic>> fetchV5JobDetail(String id) async {
+    final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs/$id'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+  }
+  Future<Map<String, dynamic>> startV5Job({required String repo, required String task, String mode = 'build', int maxSteps = 25}) async {
+    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs'), headers: _hdrs(), body: jsonEncode({'repo': repo, 'task': task, 'mode': mode, 'max_steps': maxSteps})).timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) {
+      String msg = 'HTTP ${r.statusCode}';
+      try { final e = jsonDecode(r.body); if (e is Map && e['detail'] != null) msg = '${e['detail']}'; } catch (_) {}
+      throw Exception(msg);
+    }
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+  }
+  Future<Map<String, dynamic>> rollbackV5Job(String id) async {
+    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/rollback'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+    return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+  }
 }

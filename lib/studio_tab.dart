@@ -302,6 +302,18 @@ class _StudioTabState extends State<StudioTab> {
               children: [
                 Row(children: [
                   const Expanded(child: Text('Direct VPS Shell', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+                  TextButton.icon(
+                    onPressed: _busy ? null : () async {
+                      final d = await Clipboard.getData(Clipboard.kTextPlain);
+                      final txt = d?.text ?? '';
+                      if (txt.isEmpty) { _snack('Clipboard empty', AstraColors.amber); return; }
+                      _shellCmd.text = txt;
+                      _shellCmd.selection = TextSelection.collapsed(offset: txt.length);
+                      _snack('Pasted ${txt.length} chars', AstraColors.cyan);
+                    },
+                    icon: const Icon(Icons.content_paste_rounded, size: 14),
+                    label: const Text('Paste', style: TextStyle(fontSize: 11)),
+                  ),
                   if (_hist.isNotEmpty) TextButton(onPressed: () => setState(() => _hist.clear()), child: const Text('Clear', style: TextStyle(fontSize: 11, color: AstraColors.textMuted))),
                 ]),
                 const SizedBox(height: 8),
@@ -327,18 +339,19 @@ class _StudioTabState extends State<StudioTab> {
                     Expanded(
                       child: TextField(
                         controller: _shellCmd,
-                        minLines: 1,
-                        maxLines: 5,
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                        decoration: const InputDecoration(hintText: 'Enter bash command...'),
-                        onSubmitted: (_) => _runShell(),
+                        minLines: 2,
+                        maxLines: 10,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+                        decoration: const InputDecoration(hintText: 'Enter bash command or multiline script...'),
                       ),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: AstraColors.emerald, foregroundColor: Colors.black, padding: const EdgeInsets.all(14)),
+                      style: FilledButton.styleFrom(backgroundColor: (_busy && _jobId != null) ? AstraColors.rose : AstraColors.emerald, foregroundColor: Colors.black, padding: const EdgeInsets.all(14)),
                       onPressed: (_busy && _jobId != null) ? () async { if (_jobId != null) await widget.api.killJob(_jobId!); } : (_busy ? null : () => _runShell()),
-                      child: const Icon(Icons.send_rounded, size: 18),
+                      child: Icon((_busy && _jobId != null) ? Icons.stop_rounded : Icons.send_rounded, size: 18),
                     ),
                   ],
                 ),
@@ -385,9 +398,14 @@ class _StudioTabState extends State<StudioTab> {
               if (_mode == 2 && _output.isNotEmpty)
                 SingleChildScrollView(scrollDirection: Axis.horizontal, child: _renderDiff(_output))
               else
-                SelectableText(
-                  _output.isEmpty ? 'Ready.' : _output,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.45, color: AstraColors.textPrimary),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 380),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      _output.isEmpty ? 'Ready.' : _output,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.45, color: AstraColors.textPrimary),
+                    ),
+                  ),
                 ),
             ],
           ),
