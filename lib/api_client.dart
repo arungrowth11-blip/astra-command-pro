@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HandshakeException, HttpClient, SocketException;
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'defaults.dart';
 
@@ -76,6 +78,81 @@ class AstraSession {
 }
 
 class AstraApi {
+  static const String kPrimaryRoute = 'https://crypto-bot.tailceafbc.ts.net';
+  static const String kFallbackRoute = 'http://100.71.59.44:8100';
+  late final _AstraFailoverClient _http = _AstraFailoverClient(this);
+
+  bool _isManagedRoute(String u) =>
+      u == kPrimaryRoute || u == kFallbackRoute;
+
+  bool _isNetErr(Object e) {
+    if (e is SocketException ||
+        e is HandshakeException ||
+        e is TimeoutException ||
+        e is http.ClientException) {
+      return true;
+    }
+    final s = e.toString().toLowerCase();
+    return s.contains('socketexception') ||
+        s.contains('failed host lookup') ||
+        s.contains('errno = 7') ||
+        s.contains('connection refused') ||
+        s.contains('connection reset') ||
+        s.contains('network is unreachable') ||
+        s.contains('handshake');
+  }
+
+  List<String> _routeCandidates() {
+    final cur = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final out = <String>[];
+    if (cur.isNotEmpty) out.add(cur);
+    if (cur.contains('100.71.59.44')) {
+      if (!out.contains(kPrimaryRoute)) out.add(kPrimaryRoute);
+    } else if (cur.contains('crypto-bot.tailceafbc.ts.net') || cur.isEmpty) {
+      if (!out.contains(kPrimaryRoute)) out.add(kPrimaryRoute);
+      if (!out.contains(kFallbackRoute)) out.add(kFallbackRoute);
+    } else {
+      if (!out.contains(kPrimaryRoute)) out.add(kPrimaryRoute);
+      if (!out.contains(kFallbackRoute)) out.add(kFallbackRoute);
+    }
+    return out;
+  }
+
+  Future<void> autoSelectRoute() async {
+    final candidates = _routeCandidates();
+    if (candidates.length < 2) return;
+    final completer = Completer<String?>();
+    int remaining = candidates.length;
+    for (final root in candidates) {
+      () async {
+        final c = IOClient(
+          HttpClient()..connectionTimeout = const Duration(seconds: 3),
+        );
+        try {
+          final r = await c
+              .get(Uri.parse('$root/health'))
+              .timeout(const Duration(seconds: 4));
+          if (r.statusCode == 200 && !completer.isCompleted) {
+            completer.complete(root);
+          }
+        } catch (_) {
+        } finally {
+          c.close();
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
+        }
+      }();
+    }
+    final winner = await completer.future.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => null,
+    );
+    if (winner != null && winner.isNotEmpty) {
+      baseUrl = winner;
+    }
+  }
   static const String defaultIdeUrl = 'https://crypto-bot.tailceafbc.ts.net:8443';
   String baseUrl = kDefaultBaseUrl;
   String apiKey = kDefaultApiKey;
@@ -90,7 +167,7 @@ class AstraApi {
     baseUrl = p.getString('astra_url') ?? baseUrl;
     apiKey = p.getString('astra_key') ?? apiKey;
     v3Token = p.getString(kPrefV3Token) ?? v3Token;
-    if (baseUrl.trim().isEmpty || baseUrl.contains('://100.') || baseUrl.contains(':8100')) {
+    if (baseUrl.trim().isEmpty) {
       baseUrl = 'https://crypto-bot.tailceafbc.ts.net';
       await p.setString('astra_url', baseUrl);
     }
@@ -102,6 +179,7 @@ class AstraApi {
       v3Token = 'e2621850a123fde9dc2d35813e0a3d2ee352b28e15c09e9ca00905028e5b7ba7';
       await p.setString(kPrefV3Token, v3Token);
     }
+    await autoSelectRoute();
   }
 
   Future<void> saveConfig(String url, String key) async {
@@ -114,11 +192,11 @@ class AstraApi {
 
   Future<bool> checkHealth() async {
     try {
-      final r = await http.get(Uri.parse('$baseUrl/api/v3/health'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+      final r = await _http.get(Uri.parse('$baseUrl/api/v3/health'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
       if (r.statusCode == 200) return true;
     } catch (_) {}
     try {
-      final r2 = await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 8));
+      final r2 = await _http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 8));
       return r2.statusCode == 200;
     } catch (_) {
       return false;
@@ -127,7 +205,7 @@ class AstraApi {
 
   Future<List<String>> fetchModels() async {
     try {
-      final r = await http.get(Uri.parse('$baseUrl/api/v2/models'), headers: headers).timeout(const Duration(seconds: 8));
+      final r = await _http.get(Uri.parse('$baseUrl/api/v2/models'), headers: headers).timeout(const Duration(seconds: 8));
       if (r.statusCode == 200) {
         final l = ((jsonDecode(r.body)['models'] as List?) ?? []).map((e) => '$e').toList();
         if (l.isNotEmpty) return l;
@@ -137,18 +215,35 @@ class AstraApi {
   }
 
   Future<AstraAttachment> uploadFile(String path, String name) async {
-    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/upload'));
-    req.headers.addAll(_hdrs(jsonBody: false));
-    req.headers['X-Astra-Key'] = apiKey;
-    req.files.add(await http.MultipartFile.fromPath('file', path, filename: name));
-    final res = await req.send().timeout(const Duration(seconds: 60));
-    final body = await res.stream.bytesToString();
-    if (res.statusCode != 200) throw Exception('Upload ${res.statusCode}: $body');
-    return AstraAttachment.fromJson(jsonDecode(body) as Map<String, dynamic>);
+    final candidates = _routeCandidates();
+    Object? lastErr;
+    for (var i = 0; i < candidates.length; i++) {
+      final root = candidates[i];
+      final c = IOClient(
+        HttpClient()..connectionTimeout = const Duration(seconds: 4),
+      );
+      try {
+        final req = http.MultipartRequest('POST', Uri.parse('$root/api/upload'));
+        req.headers.addAll(_hdrs(jsonBody: false));
+        req.headers['X-Astra-Key'] = apiKey;
+        req.files.add(await http.MultipartFile.fromPath('file', path, filename: name));
+        final res = await c.send(req).timeout(const Duration(seconds: 60));
+        final body = await res.stream.bytesToString();
+        if (_isManagedRoute(root) && baseUrl != root) baseUrl = root;
+        if (res.statusCode != 200) throw Exception('Upload ${res.statusCode}: $body');
+        return AstraAttachment.fromJson(jsonDecode(body) as Map<String, dynamic>);
+      } catch (e) {
+        lastErr = e;
+        if (i == candidates.length - 1 || !_isNetErr(e)) rethrow;
+      } finally {
+        c.close();
+      }
+    }
+    throw lastErr ?? Exception('Upload failed on all routes');
   }
 
   Future<List<AstraSession>> fetchSessions() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v2/sessions'), headers: headers).timeout(const Duration(seconds: 10));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v2/sessions'), headers: headers).timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return [];
     return ((jsonDecode(r.body)['sessions'] as List?) ?? [])
         .whereType<Map>()
@@ -157,7 +252,7 @@ class AstraApi {
   }
 
   Future<List<AstraMessage>> fetchHistory(String sid) async {
-    final r = await http
+    final r = await _http
         .get(Uri.parse('$baseUrl/api/v2/history?session_id=${Uri.encodeComponent(sid)}&limit=60'), headers: headers)
         .timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return [];
@@ -168,7 +263,7 @@ class AstraApi {
   }
 
   Future<void> deleteSession(String sid) async {
-    await http
+    await _http
         .delete(Uri.parse('$baseUrl/api/v2/history?session_id=${Uri.encodeComponent(sid)}'), headers: headers)
         .timeout(const Duration(seconds: 10));
   }
@@ -179,7 +274,7 @@ class AstraApi {
     required String model,
     List<String> attachmentIds = const [],
   }) async {
-    final r = await http
+    final r = await _http
         .post(
           Uri.parse('$baseUrl/api/v2/chat'),
           headers: headers,
@@ -196,7 +291,7 @@ class AstraApi {
   }
 
   Future<Map<String, dynamic>> runShell(String cmd, {String? cwd}) async {
-    final r = await http
+    final r = await _http
         .post(
           Uri.parse('$baseUrl/api/v2/shell'),
           headers: headers,
@@ -214,7 +309,7 @@ class AstraApi {
     String model = 'openai/astra-g2',
     List<String> attachmentIds = const [],
   }) async {
-    final r = await http
+    final r = await _http
         .post(
           Uri.parse('$baseUrl/api/v2/aider'),
           headers: headers,
@@ -232,7 +327,7 @@ class AstraApi {
   }
 
   Future<List<String>> fetchRepos() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/repos'), headers: headers).timeout(const Duration(seconds: 10));
+    final r = await _http.get(Uri.parse('$baseUrl/api/repos'), headers: headers).timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) return [];
     final d = jsonDecode(r.body);
     final raw = d is List ? d : ((d['repos'] as List?) ?? []);
@@ -240,7 +335,7 @@ class AstraApi {
   }
 
   Future<String> fetchRepoDiff(String repo) async {
-    final r = await http
+    final r = await _http
         .get(Uri.parse('$baseUrl/api/repos/${Uri.encodeComponent(repo)}/diff'), headers: headers)
         .timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) return 'HTTP ${r.statusCode}: ${r.body}';
@@ -249,13 +344,13 @@ class AstraApi {
   }
 
   Future<Map<String, dynamic>> fetchTelemetry() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/telemetry'), headers: headers).timeout(const Duration(seconds: 12));
+    final r = await _http.get(Uri.parse('$baseUrl/api/telemetry'), headers: headers).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
   Future<String> buildDebugBundle({String? repo, String service = 'crypto-bot-v2', String errorNote = ''}) async {
-    final r = await http
+    final r = await _http
         .post(
           Uri.parse('$baseUrl/api/debug-bundle'),
           headers: headers,
@@ -274,7 +369,7 @@ class AstraApi {
   }
 
   Map<String, String> _hdrs({bool jsonBody = true}) {
-    if (baseUrl.trim().isEmpty || baseUrl.contains('://100.')) {
+    if (baseUrl.trim().isEmpty) {
       baseUrl = 'https://crypto-bot.tailceafbc.ts.net';
     }
     if (apiKey.trim().isEmpty) apiKey = 'astra-local-key';
@@ -288,15 +383,15 @@ class AstraApi {
     return m;
   }
   Future<Map<String, dynamic>> startJob(String cmd, {String cwd = '/home/ubuntu', int timeout = 600}) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs'), headers: _hdrs(), body: jsonEncode({'cmd': cmd, 'cwd': cwd, 'timeout': timeout}));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v3/jobs'), headers: _hdrs(), body: jsonEncode({'cmd': cmd, 'cwd': cwd, 'timeout': timeout}));
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> getJob(String id) async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v3/jobs/$id'), headers: _hdrs(jsonBody: false));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v3/jobs/$id'), headers: _hdrs(jsonBody: false));
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<bool> killJob(String id) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v3/jobs/$id/kill'), headers: _hdrs(jsonBody: false));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v3/jobs/$id/kill'), headers: _hdrs(jsonBody: false));
     return r.statusCode == 200;
   }
   /// Resilient SSE stream with auto-reconnect and Last-Event-ID support.
@@ -315,7 +410,7 @@ class AstraApi {
     final backoffMs = [1000, 2000, 4000, 8000, 16000, 30000];
 
     while (attempt <= maxRetries) {
-      final client = http.Client();
+      final client = _AstraFailoverClient(this);
       try {
         final req = http.Request('POST', Uri.parse('$baseUrl/api/v3/chat/stream'));
         req.headers.addAll(_hdrs());
@@ -405,82 +500,82 @@ class AstraApi {
     }
   }
   Future<Map<String, dynamic>> fetchRadar() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v3/radar'), headers: _hdrs(jsonBody: false));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v3/radar'), headers: _hdrs(jsonBody: false));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> serviceAction({required String kind, required String name, required String action}) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v3/service/action'), headers: _hdrs(), body: jsonEncode({'kind': kind, 'name': name, 'action': action}));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v3/service/action'), headers: _hdrs(), body: jsonEncode({'kind': kind, 'name': name, 'action': action}));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> startAutonomous(String mode, {String prompt = '', String cwd = '/home/ubuntu/astra-command-pro'}) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v3/autonomous/run'), headers: _hdrs(), body: jsonEncode({'mode': mode, 'prompt': prompt, 'cwd': cwd}));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v3/autonomous/run'), headers: _hdrs(), body: jsonEncode({'mode': mode, 'prompt': prompt, 'cwd': cwd}));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> fetchBuilds() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v3/builds'), headers: _hdrs(jsonBody: false));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v3/builds'), headers: _hdrs(jsonBody: false));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> fetchQuota() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v4/quota'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v4/quota'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> resetQuota() async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v4/quota/reset'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 10));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v4/quota/reset'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 10));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> safeExec(String cmd) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v4/safe-exec'), headers: _hdrs(), body: jsonEncode({'cmd': cmd})).timeout(const Duration(seconds: 18));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v4/safe-exec'), headers: _hdrs(), body: jsonEncode({'cmd': cmd})).timeout(const Duration(seconds: 18));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> fccAction(String action) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v4/fcc/action'), headers: _hdrs(), body: jsonEncode({'action': action})).timeout(const Duration(seconds: 15));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v4/fcc/action'), headers: _hdrs(), body: jsonEncode({'action': action})).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
   Future<Map<String, dynamic>> fetchV5Jobs({int limit = 10}) async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs?limit=$limit'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v5/jobs?limit=$limit'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> fetchV5Diff(String id) async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs/$id/diff'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v5/jobs/$id/diff'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> applyV5Job(String id) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/apply'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/apply'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> discardV5Job(String id) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/discard'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 15));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/discard'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> fetchV5Sentinel() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v5/sentinel'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v5/sentinel'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> fetchV5Repos() async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v5/repos'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v5/repos'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> fetchV5JobDetail(String id) async {
-    final r = await http.get(Uri.parse('$baseUrl/api/v5/jobs/$id'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
+    final r = await _http.get(Uri.parse('$baseUrl/api/v5/jobs/$id'), headers: _hdrs(jsonBody: false)).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> startV5Job({required String repo, required String task, String mode = 'build', int maxSteps = 25}) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs'), headers: _hdrs(), body: jsonEncode({'repo': repo, 'task': task, 'mode': mode, 'max_steps': maxSteps})).timeout(const Duration(seconds: 20));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v5/jobs'), headers: _hdrs(), body: jsonEncode({'repo': repo, 'task': task, 'mode': mode, 'max_steps': maxSteps})).timeout(const Duration(seconds: 20));
     if (r.statusCode != 200) {
       String msg = 'HTTP ${r.statusCode}';
       try { final e = jsonDecode(r.body); if (e is Map && e['detail'] != null) msg = '${e['detail']}'; } catch (_) {}
@@ -489,8 +584,64 @@ class AstraApi {
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
   Future<Map<String, dynamic>> rollbackV5Job(String id) async {
-    final r = await http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/rollback'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
+    final r = await _http.post(Uri.parse('$baseUrl/api/v5/jobs/$id/rollback'), headers: _hdrs(), body: '{}').timeout(const Duration(seconds: 30));
     if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
     return Map<String, dynamic>.from(jsonDecode(r.body) as Map);
   }
+}
+
+class _AstraFailoverClient extends http.BaseClient {
+  final AstraApi api;
+  final http.Client _inner;
+
+  _AstraFailoverClient(this.api)
+      : _inner = IOClient(
+          HttpClient()..connectionTimeout = const Duration(seconds: 4),
+        );
+
+  http.BaseRequest _cloneForRoot(http.BaseRequest req, String root) {
+    final base = Uri.parse(root);
+    final newUri = req.url.replace(
+      scheme: base.scheme,
+      host: base.host,
+      port: base.port,
+    );
+    if (req is http.Request) {
+      final copy = http.Request(req.method, newUri)
+        ..encoding = req.encoding
+        ..followRedirects = req.followRedirects
+        ..maxRedirects = req.maxRedirects
+        ..persistentConnection = req.persistentConnection;
+      if (req.bodyBytes.isNotEmpty) {
+        copy.bodyBytes = req.bodyBytes;
+      }
+      copy.headers.addAll(req.headers);
+      return copy;
+    }
+    throw UnsupportedError('Unsupported request: ${req.runtimeType}');
+  }
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final candidates = api._routeCandidates();
+    Object? lastErr;
+    for (var i = 0; i < candidates.length; i++) {
+      final root = candidates[i];
+      try {
+        final req = _cloneForRoot(request, root);
+        final resp = await _inner.send(req);
+        if (api._isManagedRoute(root) && api.baseUrl != root) {
+          api.baseUrl = root;
+        }
+        return resp;
+      } catch (e) {
+        lastErr = e;
+        if (i == candidates.length - 1 || !api._isNetErr(e)) rethrow;
+      }
+    }
+    throw lastErr ?? Exception('All Astra routes unreachable');
+  }
+
+  @override
+  void close() => _inner.close();
 }

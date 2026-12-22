@@ -66,3 +66,21 @@ def _ensure_v31_perms():
         xml = xml.replace("</queries>", qb + "</queries>", 1) if "</queries>" in xml else xml.replace("</manifest>", f"<queries>{qb}</queries></manifest>", 1)
     xf.write_text(xml)
 _ensure_v31_perms()
+
+# ASTRA_CLEARTEXT_GUARD: allow direct Tailscale WireGuard IP (100.71.59.44:8100) failover
+def _ensure_cleartext_manifest():
+    from pathlib import Path
+    mp = Path("android/app/src/main/AndroidManifest.xml")
+    if not mp.is_file():
+        return
+    txt = mp.read_text()
+    if 'usesCleartextTraffic="true"' in txt:
+        return
+    if 'usesCleartextTraffic="false"' in txt:
+        txt = txt.replace('usesCleartextTraffic="false"', 'usesCleartextTraffic="true"')
+    elif "<application" in txt:
+        txt = txt.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+    mp.write_text(txt)
+    print("CLEARTEXT_MANIFEST_OK")
+
+_ensure_cleartext_manifest()
