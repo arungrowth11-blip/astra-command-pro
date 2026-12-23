@@ -28,7 +28,7 @@ class _AstraV5JobsPanelState extends State<AstraV5JobsPanel> {
   void _syncPolling() {
     final active = _jobs.any((j) => '${j['status']}' == 'running' || '${j['status']}' == 'queued');
     if (active && _pollTimer == null) {
-      _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) { if (mounted) _load(silent: true); });
+      _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) { if (mounted) _load(silent: true); });
     } else if (!active && _pollTimer != null) {
       _pollTimer?.cancel();
       _pollTimer = null;
@@ -294,6 +294,63 @@ class _AstraV5JobsPanelState extends State<AstraV5JobsPanel> {
     );
   }
 
+  Future<void> _openLiveLog(Map<String, dynamic> j) async {
+    final id = '${j['id'] ?? ''}';
+    Map<String, dynamic> cur = Map<String, dynamic>.from(j);
+    final List<Map<String, dynamic>> evs = [];
+    int afterId = 0;
+    Timer? t;
+    bool busy = false;
+    await showModalBottomSheet(
+      context: context, isScrollControlled: true, backgroundColor: AstraColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> pull() async {
+          if (busy) return;
+          busy = true;
+          try {
+            final res = await widget.api.fetchV5Events(id, afterId: afterId);
+            if (res['job'] is Map) cur = Map<String, dynamic>.from(res['job'] as Map);
+            final list = ((res['events'] as List?) ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+            if (list.isNotEmpty) { evs.addAll(list); afterId = (res['next_after_id'] as num?)?.toInt() ?? afterId; }
+            final st = '${cur['status'] ?? ''}';
+            if (st != 'running' && st != 'queued') { t?.cancel(); t = null; }
+            if (ctx.mounted) setS(() {});
+          } catch (_) {} finally { busy = false; }
+        }
+        t ??= Timer.periodic(const Duration(milliseconds: 1600), (_) => pull());
+        if (evs.isEmpty && !busy) Future.microtask(pull);
+        final step = (cur['step'] as num?)?.toInt() ?? 0;
+        final maxS = ((cur['max_steps'] as num?)?.toInt() ?? 35).clamp(1, 200);
+        final phase = '${cur['phase'] ?? cur['status'] ?? ''}'.toUpperCase();
+        final file = '${cur['current_file'] ?? ''}';
+        return SafeArea(child: SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.72,
+          child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('Live: $id', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, fontFamily: 'monospace')),
+              const SizedBox(width: 8), AstraPill(label: phase.isEmpty ? 'LIVE' : phase, color: AstraColors.cyan),
+              const Spacer(), Text('$step/$maxS | ${cur['lane'] ?? '-'}', style: const TextStyle(fontSize: 11, color: AstraColors.textMuted)),
+            ]),
+            if (file.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('File: $file', style: const TextStyle(fontSize: 11, color: AstraColors.emerald, fontFamily: 'monospace'))),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: (step / maxS).clamp(0.0, 1.0).toDouble(), minHeight: 5, color: AstraColors.cyan, backgroundColor: AstraColors.surfaceAlt),
+            const SizedBox(height: 10),
+            Expanded(child: evs.isEmpty
+              ? const Center(child: Text('Waiting for live engine events...', style: TextStyle(fontSize: 12, color: AstraColors.textMuted)))
+              : ListView.builder(reverse: true, itemCount: evs.length, itemBuilder: (_, i) {
+                  final e = evs[evs.length - 1 - i];
+                  return Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(
+                    '[s${e['step'] ?? 0}] ${e['phase'] ?? ''} (${e['lane'] ?? '-'}) - ${e['detail'] ?? ''}',
+                    style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace', color: AstraColors.textSecondary),
+                  ));
+                })),
+          ])),
+        ));
+      }),
+    ).whenComplete(() { t?.cancel(); });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPolling = _pollTimer != null;
@@ -325,12 +382,26 @@ class _AstraV5JobsPanelState extends State<AstraV5JobsPanel> {
             ]),
             const SizedBox(height: 4),
             Text('${j['task'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AstraColors.textSecondary)),
+            if (st == 'running' || st == 'queued' || '${j['phase'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              LinearProgressIndicator(
+                value: (((j['step'] as num?)?.toDouble() ?? 0) / (((j['max_steps'] as num?)?.toDouble() ?? 35).clamp(1, 200))).clamp(0.0, 1.0).toDouble(),
+                minHeight: 4, color: st == 'running' ? AstraColors.cyan : _stColor(st), backgroundColor: AstraColors.surface,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${'${j['phase'] ?? st}'.toUpperCase()}${'${j['current_file'] ?? ''}'.isNotEmpty ? ' • ${j['current_file']}' : ''}${'${j['last_event'] ?? ''}'.isNotEmpty ? ' — ${j['last_event']}' : ''}',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: AstraColors.cyan),
+              ),
+            ],
             const SizedBox(height: 6),
             Row(children: [
-              Text('Step ${j['step'] ?? 0}/${j['max_steps'] ?? 25} | ${j['lane'] ?? '-'}', style: const TextStyle(fontSize: 10.5, color: AstraColors.textMuted)),
+              Text('Step ${j['step'] ?? 0}/${j['max_steps'] ?? 35} | ${j['lane'] ?? '-'}', style: const TextStyle(fontSize: 10.5, color: AstraColors.textMuted)),
               const Spacer(),
               if (busy) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               else ...[
+                TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: AstraColors.cyan), onPressed: () => _openLiveLog(j), child: const Text('Live')),
                 TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact), onPressed: () => mode == 'plan' ? _openPlan(j) : _openDiff(j), child: Text(mode == 'plan' ? 'View Plan' : 'Diff')),
                 if (canAct) ...[
                   TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: AstraColors.emerald), onPressed: () => _act(id, true), child: const Text('Apply')),
